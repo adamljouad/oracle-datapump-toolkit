@@ -173,10 +173,8 @@ public final class Generator {
         kit.dump = dump;
         kit.hasExtra = incExtra.equals("yes");
         boolean ddlOn = incDdl.equals("yes") && metodo.equals("dump");
-        if (ddlOn && (!rsch.isEmpty() || !rts.isEmpty())) {
-            ddlOn = false;
-            kit.warnings.add("Nota: INCLUDE_DDL ignorato perche' c'e' un remap (il DDL degli utenti userebbe i nomi del sorgente).");
-        }
+        if (ddlOn && (!rsch.isEmpty() || !rts.isEmpty()))
+            kit.warnings.add("Nota: con i remap il DDL di utenti e grant viene riscritto sul target (nomi tra apici sostituiti con sed) prima di applicarlo.");
         kit.hasDdl = ddlOn;
 
         // ---- valori derivati
@@ -280,6 +278,12 @@ public final class Generator {
         T.put("__DP_DIR__", dpDir); T.put("__DP_PATH__", dpPath); T.put("__TGT_DP_DIR__", tgtDpDir); T.put("__TGT_DP_PATH__", tgtDpPath);
         T.put("__DUMP__", dump); T.put("__SCN__", scn); T.put("__PAR__", parAuto ? "dbms_stats.auto_degree" : par);
         T.put("__PARLINE__", parAuto ? "PAR=$(nproc 2>/dev/null || echo 2); [ \"$PAR\" -gt 8 ] && PAR=8; echo \"parallelismo automatico: $PAR (CPU di questo server, massimo 8)\"" : "");
+        StringBuilder sedx = new StringBuilder();
+        for (String pr : words(rsch + " " + rts)) {
+            int ci = pr.indexOf(':');
+            if (ci > 0 && ci < pr.length() - 1) sedx.append("s/\"").append(pr.substring(0, ci)).append("\"/\"").append(pr.substring(ci + 1)).append("\"/g;");
+        }
+        T.put("__SEDREMAP__", sedx.toString());
         T.put("__METODO__", metodo); T.put("__DFDIR__", dfDir);
         T.put("__DUMPPCT__", content.equals("metadata_only") ? "2" : comp.equals("all") ? "35" : "100");
         T.put("__DUMPNOTE__", content.equals("metadata_only") ? "solo metadati" : comp.equals("all") ? "con compressione, stima prudente" : "senza compressione");
@@ -387,9 +391,10 @@ public final class Generator {
     /** Sezioni in piu' di 63_struttura: ruoli custom, loro grant e limiti dei profili. */
     /** Condizione SQL sui ruoli custom: "utenti" = solo quelli usati dagli schemi (assegnati, anche a catena tra ruoli, o con grant su oggetti degli schemi); "tutti" = tutti i custom. */
     static String roleFilter(String list, String scope) {
-        if (!"utenti".equals(scope)) return "1=1";
-        return "role in (select granted_role from dba_role_privs start with grantee in (" + list + ") connect by nocycle prior granted_role = grantee "
-            + "union select grantee from dba_tab_privs where owner in (" + list + "))";
+        if ("tutti".equals(scope)) return "1=1";
+        String f = "role in (select granted_role from dba_role_privs start with grantee in (" + list + ") connect by nocycle prior granted_role = grantee";
+        if ("oggetti".equals(scope)) f += " union select grantee from dba_tab_privs where owner in (" + list + ")";
+        return f + ")";
     }
 
     private static final String ROLESECT =

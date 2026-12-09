@@ -1,5 +1,5 @@
 -- SORGENTE: sqlplus / as sysdba @26_export_ddl.sql
--- Scrive in __DP_PATH__ il DDL di profili, ruoli (solo quelli usati dagli schemi, o tutti con ROLES_SCOPE=tutti), utenti e grant dei ruoli (40_copia.sh lo porta sul target).
+-- Scrive in __DP_PATH__ il DDL di profili, ruoli (assegnati agli utenti e ruoli dei ruoli; ROLES_SCOPE=oggetti o tutti ne aggiunge), utenti e grant dei ruoli (40_copia.sh lo porta sul target).
 -- I file degli utenti contengono gli hash delle password: cancellarli a fine lavoro.
 set long 1000000 longchunksize 1000000 pagesize 0 linesize 300 trimspool on feedback off heading off verify off echo off define off
 exec dbms_metadata.set_transform_param(dbms_metadata.session_transform,'SQLTERMINATOR',true);

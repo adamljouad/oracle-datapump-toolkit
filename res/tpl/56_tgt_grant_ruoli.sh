@@ -9,13 +9,16 @@ echo "DDL da applicare (puo' contenere hash di password: non lasciarlo in giro):
 wc -l $FILES
 read -r -p "Applicare le grant dei ruoli sul target? [s/N] " r
 [ "$r" = "s" ] || { echo "Saltato."; exit 0; }
+SEDX='__SEDREMAP__'      # con REMAP_SCHEMA/REMAP_TABLESPACE: nomi tra apici del sorgente -> nomi del target
 for f in $FILES; do
   echo "== $f"
+  sed -e "$SEDX" "$f" > "rimappato_$f" || exit 1
   sqlplus -s / as sysdba <<SQL
 set define off echo off feedback on
 whenever sqlerror continue
-@$f
+@rimappato_$f
 exit
 SQL
+  rm -f "rimappato_$f"
 done
 echo "Fatto."

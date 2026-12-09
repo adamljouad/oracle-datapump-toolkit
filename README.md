@@ -3,6 +3,12 @@
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
 
+## Correzione 2.9.1 - ruoli e privilegi
+
+- `ROLES_SCOPE=utenti` (default) ora porta **solo** i ruoli assegnati agli utenti migrati e i ruoli dei ruoli (a catena), con i loro privilegi di sistema, di oggetto e i ruoli annidati. Prima includeva anche i ruoli con grant sugli oggetti degli schemi: quel comportamento e' ora `ROLES_SCOPE=oggetti`. `tutti` porta tutti i ruoli custom (come lo script 1_export_ddl.sql originale).
+- Privilegi degli utenti: grant di sistema, ruoli, ruoli di default, quote (passo 36) e grant su oggetti di altri schemi (passo 56, dopo l'import).
+- **Il DDL di utenti, ruoli e grant ora funziona anche con REMAP_SCHEMA / REMAP_TABLESPACE**: sul target 36 e 56 sostituiscono i nomi tra apici (`"VECCHIO"` -> `"NUOVO"`) prima di applicarlo.
+
 ## Novita' 2.9.0
 
 - **Spazio nel controllo preliminare** (`_spazio.sh`, lanciato da "Esegui in autonomia"): stima dei dati degli schemi e del dump (con `content`/`compression`), spazio libero nella cartella dump di sorgente e target, spazio residuo dei tablespace che esistono gia' e posto per creare quelli mancanti (filesystem o diskgroup ASM). Spazio insufficiente = errore che blocca l'avvio (a meno che tu confermi).
