@@ -3,6 +3,14 @@
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
 
+## Novita' 2.8.0 - log settorializzato
+
+- Console: ogni passo ha intestazione `==== [n/N] passo - lato ====` e piede `-- esito passo: stato in durata | errori: X da controllare, Y a cascata, Z attesi` con le prime cause probabili.
+- Output di ogni passo salvato nel kit in `esiti/<passo>.log` (esito, durata, ora): resta leggibile dopo aver chiuso il programma, anche per le sequenze autonome sul server (log pipe diviso per passo).
+- **Report errori** (pulsante o doppio clic su un passo): passi con esito/durata/conteggi; dettaglio con riepilogo, righe da controllare e output completo a richiesta.
+- A fine sequenza: tabella riassuntiva in console e in `report_esecuzione.txt`.
+- `pipe.sh` scrive `---- esito <passo>: <stato> in Ns ----` per ogni passo.
+
 ## Novita' 2.7.0
 - **Ruoli**: nuova opzione `ROLES_SCOPE` (default `utenti`): si portano solo i ruoli custom usati dagli schemi (assegnati agli utenti, anche a catena tra ruoli, o con grant su oggetti degli schemi). `tutti` = tutti i ruoli custom. Prima il DDL esportava tutti i ruoli custom e l'export extra (`include=ROLE`) li riportava una seconda volta, anche quelli Oracle-maintained. Con il DDL attivo l'export extra ora porta solo profili e db link.
 - **Errori classificati**: il riepilogo separa DA CONTROLLARE (probabili cause, es. tablespace mancante), A CASCATA (ORA-39112, ORA-31625, ORA-01917/01918... conseguenze di altro) e ATTESI/IGNORABILI (ORA-31684 esiste gia', ORA-39082 avvisi di compilazione...), con quante volte compaiono.

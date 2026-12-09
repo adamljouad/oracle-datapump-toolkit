@@ -102,7 +102,7 @@ for it in "$@"; do
     set_st "$step" "saltato (dipende da $skip in errore)"; echo "==== PASSO $step: saltato, dipende da $skip in errore ====" >> "$LOG"
     BAD="$BAD$step "; NBAD=$((NBAD + 1)); continue
   fi
-  CUR="$step"; set_st "$step" "in corso..."
+  CUR="$step"; set_st "$step" "in corso..."; T0=$SECONDS
   echo "==== PASSO $step ($side) $(date '+%H:%M:%S') ====" >> "$LOG"
   OUT="$(mktemp ./.out.XXXXXXXX)"
   if [ "$side" = "SRC" ]; then
@@ -111,11 +111,12 @@ for it in "$@"; do
     printf '%s\n%s\n' "$PIPE_PTGT" "$ans" | ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$SSHU@$THOST" "bash '$KIT'/_pw.sh _run_tgt.sh '$step'" > "$OUT" 2>&1; rc=$?
   fi
   cat "$OUT" >> "$LOG"
+  DUR=$((SECONDS - T0))
   n="$(grep -o 'completed with [0-9]* error' "$OUT" | tail -1 | grep -o '[0-9]*')"
   rm -f "$OUT"
   if [ "$rc" -eq 5 ]; then rc=0; [ -n "$n" ] || n="alcuni"; fi        # Data Pump: terminato con errori non fatali
   if [ "$rc" -ne 0 ]; then
-    set_st "$step" "ERRORE $rc"
+    set_st "$step" "ERRORE $rc"; echo "---- esito $step: ERRORE $rc in ${DUR}s ----" >> "$LOG"
     if [ "$ONERR" = "continua" ]; then
       echo "[il passo $step e' terminato con codice $rc: proseguo con i passi che non ne dipendono]" >> "$LOG"
       BAD="$BAD$step "; NBAD=$((NBAD + 1)); CUR=""; continue
@@ -123,7 +124,8 @@ for it in "$@"; do
     echo "[il passo $step e' terminato con codice $rc: sequenza interrotta]" >> "$LOG"
     CUR=""; echo "$rc" > "$DONE"; exit "$rc"
   fi
-  if [ -n "$n" ]; then set_st "$step" "CON $n errori"; else set_st "$step" "OK"; fi
+  if [ -n "$n" ]; then set_st "$step" "CON $n errori"; echo "---- esito $step: CON $n errori in ${DUR}s ----" >> "$LOG"
+  else set_st "$step" "OK"; echo "---- esito $step: OK in ${DUR}s ----" >> "$LOG"; fi
   CUR=""
 done
 if [ "$NBAD" -gt 0 ]; then

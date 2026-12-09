@@ -705,6 +705,130 @@ final class Gui {
             return b.toString();
         }
 
+        /** Testo del report: una riga per passo (esito, durata, errori) e sotto le cause probabili. */
+        String reportText(List<Integer> rows) {
+            StringBuilder b = new StringBuilder(), causes = new StringBuilder();
+            Map<String, String> saved = new KitState(kitDir).load();
+            b.append("\u2550\u2550\u2550\u2550 REPORT ESECUZIONE \u2014 ").append(kitDir.getName()).append(" \u2550\u2550\u2550\u2550\n");
+            b.append(String.format("%-4s %-26s %-34s %9s  %s%n", "#", "Passo", "Esito", "Durata", "Errori (da controllare / a cascata / attesi)"));
+            int bad = 0;
+            for (int i : rows) {
+                if (i < 0 || i >= model.steps.size()) continue;
+                String f = model.steps.get(i).file, v = saved.get(f);
+                if (v == null) continue;
+                String[] L = StepLog.load(kitDir, f);
+                ErrorScan.Result r = L == null ? null : ErrorScan.scan(L[3]);
+                b.append(String.format("%-4s %-26s %-34s %9s  %s%n", "[" + (i + 1) + "]", f, v.length() > 34 ? v.substring(0, 33) + "~" : v,
+                    L == null ? "-" : StepLog.dur(Long.parseLong(L[1])), r == null || r.nReal() + r.nCasc() + r.nBen() == 0 ? "-" : r.nReal() + " / " + r.nCasc() + " / " + r.nBen()));
+                if (v.startsWith("ERRORE") || v.startsWith("saltato")) bad++;
+                if (L != null) for (String cz : ErrorScan.causes(L[3])) causes.append("  [").append(i + 1).append("] ").append(f).append(": ").append(cz.length() > 150 ? cz.substring(0, 150) + "..." : cz).append('\n');
+            }
+            if (causes.length() > 0) b.append("\nCAUSE DA CONTROLLARE:\n").append(causes);
+            else b.append(bad > 0 ? "\nNessuna causa riconosciuta nei log: apri il Report errori per vedere i passi in errore.\n" : "\nNessun errore da controllare.\n");
+            return b.toString();
+        }
+
+        /** Scrive report_esecuzione.txt nel kit e ne restituisce il testo. */
+        String writeReport(List<Integer> rows) {
+            String t = reportText(rows);
+            try { Env.writeText(new File(kitDir, "report_esecuzione.txt").toPath(), t); } catch (IOException ignored) { /* non bloccante */ }
+            return t;
+        }
+
+        javax.swing.JDialog reportDlg;
+
+        /** Report per passo: elenco a sinistra (esito, durata, errori), dettaglio a destra (cause, righe di errore, output completo a richiesta). */
+        void showReport(final int selRow) {
+            try { onEdt(new Runnable() { public void run() { buildReport(selRow); } }); } catch (Exception ignored) { }
+        }
+
+        void buildReport(int selRow) {
+            if (kit == null || kitDir == null) { info("Apri prima un lavoro."); return; }
+            final Map<String, String> saved = new KitState(kitDir).load();
+            final List<Integer> idx = new ArrayList<Integer>();
+            final Map<Integer, String[]> logs = new java.util.HashMap<Integer, String[]>();
+            for (int i = 0; i < model.steps.size(); i++) {
+                String f = model.steps.get(i).file;
+                String[] L = StepLog.load(kitDir, f);
+                if (saved.containsKey(f) || L != null) { idx.add(i); logs.put(i, L); }
+            }
+            if (idx.isEmpty()) { info("Nessun passo eseguito in questo lavoro: il report si riempie man mano che esegui i passi."); return; }
+            final javax.swing.table.DefaultTableModel tm = new javax.swing.table.DefaultTableModel(new String[] {"#", "Passo", "Esito", "Durata", "Da controllare", "A cascata", "Attesi"}, 0) {
+                public boolean isCellEditable(int r, int c) { return false; }
+            };
+            int pick = 0, firstBad = -1;
+            for (int k = 0; k < idx.size(); k++) {
+                int i = idx.get(k);
+                String f = model.steps.get(i).file;
+                String[] L = logs.get(i);
+                String v = saved.containsKey(f) ? saved.get(f) : (L != null ? L[2] : "");
+                ErrorScan.Result r = L == null ? null : ErrorScan.scan(L[3]);
+                tm.addRow(new Object[] {i + 1, f, v, L == null ? "-" : StepLog.dur(Long.parseLong(L[1])), r == null ? "-" : r.nReal(), r == null ? "-" : r.nCasc(), r == null ? "-" : r.nBen()});
+                if (firstBad < 0 && (v.startsWith("ERRORE") || (r != null && r.nReal() > 0))) firstBad = k;
+                if (i == selRow) pick = k;
+            }
+            if (selRow < 0) pick = firstBad >= 0 ? firstBad : idx.size() - 1;
+            final JTable t = new JTable(tm);
+            t.setRowHeight(24); t.setShowGrid(false);
+            t.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+            int[] w = {32, 190, 190, 70, 90, 80, 60};
+            for (int c = 0; c < w.length; c++) t.getColumnModel().getColumn(c).setPreferredWidth(w[c]);
+            t.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+                public Component getTableCellRendererComponent(JTable tb, Object val, boolean sel, boolean foc, int r, int c) {
+                    Component x = super.getTableCellRendererComponent(tb, val, sel, foc, r, c);
+                    String stt = String.valueOf(tb.getValueAt(r, 2));
+                    int real = tb.getValueAt(r, 4) instanceof Integer ? (Integer) tb.getValueAt(r, 4) : 0;
+                    if (!sel) x.setForeground(stt.startsWith("ERRORE") || real > 0 ? new Color(0xc6, 0x28, 0x28) : stt.startsWith("saltato") || stt.startsWith("CON ") || stt.startsWith("interrotto") ? new Color(0xb2, 0x6a, 0x00) : stt.startsWith("OK") || stt.equals("IDENTICO") ? new Color(0x2e, 0x7d, 0x32) : Color.DARK_GRAY);
+                    return x;
+                }
+            });
+            final JTextArea ta = new JTextArea();
+            ta.setEditable(false); ta.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+            final JCheckBox full = new JCheckBox("Mostra anche l'output completo del passo");
+            final Runnable upd = new Runnable() { public void run() {
+                int k = t.getSelectedRow();
+                if (k < 0) return;
+                int i = idx.get(k);
+                Steps.Step st = model.steps.get(i);
+                String[] L = logs.get(i);
+                StringBuilder b = new StringBuilder();
+                b.append("PASSO ").append(st.file).append(" \u2014 ").append(sideLabel(st.side)).append('\n');
+                b.append("Esito: ").append(tm.getValueAt(k, 2)).append("    Durata: ").append(tm.getValueAt(k, 3));
+                if (L != null) b.append("    Eseguito: ").append(new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss").format(new java.util.Date(Long.parseLong(L[0]))));
+                b.append("\n\n");
+                if (L == null) b.append("(output non disponibile: il passo non e' stato eseguito da questo programma, oppure la sequenza sul server non e' ancora stata raccolta)\n");
+                else {
+                    String o = L[3];
+                    if (ErrorScan.errors(o).isEmpty()) b.append("Nessuna riga di errore riconosciuta.\n");
+                    else {
+                        b.append(ErrorScan.classify(o)).append('\n');
+                        List<String> cz = ErrorScan.causes(o);
+                        if (!cz.isEmpty()) { b.append("---- RIGHE DA CONTROLLARE ----\n"); for (String x : cz) b.append(x).append('\n'); }
+                        else b.append("(nessuna riga da controllare: restano solo errori a cascata o attesi)\n");
+                    }
+                    if (full.isSelected()) b.append("\n---- OUTPUT COMPLETO ----\n").append(o);
+                    else b.append("\n(spunta \"Mostra anche l'output completo\" per vedere tutto il passo)\n");
+                }
+                ta.setText(b.toString()); ta.setCaretPosition(0);
+            }};
+            t.getSelectionModel().addListSelectionListener(new javax.swing.event.ListSelectionListener() { public void valueChanged(javax.swing.event.ListSelectionEvent e) { if (!e.getValueIsAdjusting()) upd.run(); } });
+            full.addActionListener(e -> upd.run());
+            JSplitPane sp = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(t), new JScrollPane(ta));
+            sp.setResizeWeight(0.35); sp.setDividerLocation(190);
+            JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+            JButton save = new JButton("Salva report"), folder = new JButton("Apri cartella esiti");
+            save.addActionListener(e -> { List<Integer> all = new ArrayList<Integer>(idx); writeReport(all); info("Report scritto in " + new File(kitDir, "report_esecuzione.txt").getAbsolutePath()); });
+            folder.addActionListener(e -> openFolder(new File(kitDir, "esiti")));
+            bar.add(full); bar.add(save); bar.add(folder);
+            if (reportDlg != null) reportDlg.dispose();
+            reportDlg = new javax.swing.JDialog(SwingUtilities.getWindowAncestor(root), "Report errori \u2014 " + kitDir.getName(), java.awt.Dialog.ModalityType.MODELESS);
+            reportDlg.setLayout(new BorderLayout());
+            reportDlg.add(sp, BorderLayout.CENTER); reportDlg.add(bar, BorderLayout.SOUTH);
+            reportDlg.setSize(980, 640); reportDlg.setLocationRelativeTo(root);
+            reportDlg.setVisible(true);
+            t.setRowSelectionInterval(pick, pick); upd.run();
+        }
+
         /** Mostra gli errori memorizzati per un passo (doppio clic sulla riga) o per tutti. */
         void showErrors(int row) {
             StringBuilder b = new StringBuilder();
@@ -1084,9 +1208,9 @@ final class Gui {
                 }
             });
             table.addMouseListener(new java.awt.event.MouseAdapter() {
-                public void mouseClicked(java.awt.event.MouseEvent e) { if (e.getClickCount() == 2 && table.getSelectedRow() >= 0) showErrors(table.getSelectedRow()); }
+                public void mouseClicked(java.awt.event.MouseEvent e) { if (e.getClickCount() == 2 && table.getSelectedRow() >= 0) showReport(table.getSelectedRow()); }
             });
-            table.setToolTipText("Doppio clic su un passo con errori per leggerne i dettagli");
+            table.setToolTipText("Doppio clic su un passo per aprire il suo report (cause, errori, output)");
             p.add(new JScrollPane(table), BorderLayout.CENTER);
 
             JPanel b = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
@@ -1109,14 +1233,14 @@ final class Gui {
             stopPipeBtn.setToolTipText("Ferma la sequenza autonoma sul server (i job Data Pump gia' partiti continuano: vedi Stato job)");
             autoBtn.addActionListener(e -> doAutonomous());
             stopPipeBtn.addActionListener(e -> doStopPipe());
-            JButton credBtn = new JButton("Utenti e password..."), followBtn = action("Segui background"), errBtn = new JButton("Errori");
+            JButton credBtn = new JButton("Utenti e password..."), followBtn = action("Segui background"), errBtn = new JButton("Report errori");
             credBtn.setToolTipText("Imposta utente e password Data Pump di sorgente e target una volta sola: restano in memoria");
             followBtn.setToolTipText("Riprende a seguire un export/import lanciato in background sul server");
-            errBtn.setToolTipText("Mostra gli errori di tutti i passi falliti in questa sessione");
+            errBtn.setToolTipText("Report per passo: esito, durata, cause probabili e output. Resta disponibile anche dopo aver chiuso il programma.");
             chkBg.setToolTipText("Il job parte staccato dal terminale: puoi chiudere la finestra o perdere la connessione. Serve la password nelle Credenziali.");
             credBtn.addActionListener(e -> credentialsDialog(true, true));
             followBtn.addActionListener(e -> doFollow());
-            errBtn.addActionListener(e -> showErrors(-1));
+            errBtn.addActionListener(e -> showReport(-1));
             refreshCred();
             JPanel b2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             b.add(run); b.add(autoBtn); b.add(dry); b.add(credBtn); b.add(credLbl);
@@ -1195,7 +1319,8 @@ final class Gui {
                     if (!ensurePrepared(c, st.side)) { setStatus(row, "ERRORE copia kit"); break; }
                     setStatus(row, "in corso...");
                     state("Passo " + (i + 1) + " di " + model.steps.size() + ": " + st.file);
-                    append("\n---- [" + (i + 1) + "] " + st.file + " su " + sideLabel(st.side) + "\n");
+                    append("\n\u2550\u2550\u2550\u2550 [" + (i + 1) + "/" + model.steps.size() + "] " + st.file + " \u2014 " + sideLabel(st.side) + " \u2550\u2550\u2550\u2550\n");
+                    final long t0 = System.currentTimeMillis();
                     boolean jobs = st.file.matches("(20_export|25_export_extra|50_import|55_import_extra)\\.sh");
                     boolean dp = jobs || st.file.matches("(36_tgt_ddl|56_tgt_grant_ruoli)\\.sh");
                     curSide = st.side;
@@ -1234,22 +1359,30 @@ final class Gui {
                     String stText = rc == 0 ? "OK" : "ERRORE " + rc;
                     if (dp) stText = dpStatus(rc, out, stText);
                     setStatus(row, stText);
+                    long secs = (System.currentTimeMillis() - t0) / 1000;
+                    StepLog.save(kitDir, st.file, stText, secs, out);
+                    ErrorScan.Result er = ErrorScan.scan(out);
+                    append("\n\u2500\u2500 esito " + st.file + ": " + stText + " in " + StepLog.dur(secs)
+                        + (er.nReal() + er.nCasc() + er.nBen() > 0 ? "  |  errori: " + er.nReal() + " da controllare, " + er.nCasc() + " a cascata, " + er.nBen() + " attesi" : "") + "\n");
+                    int shown = 0;
+                    for (String cz : ErrorScan.causes(out)) { if (shown++ >= 5) { append("   ...altre cause nel Report errori\n"); break; } append("   causa probabile: " + (cz.length() > 140 ? cz.substring(0, 140) + "..." : cz) + "\n"); }
                     boolean warn = rc == 0 && (stText.startsWith("OK,") || stText.startsWith("CON "));
                     if (rc != 0 || warn) stepErrors.put(row, errorText(out)); else stepErrors.remove(row);
                     if (rc != 0) {
                         append("\n[il passo e' terminato con codice " + rc + "]\n");
                         int ch = chooseText("Passo con errori", "Il passo " + st.file + " e' terminato con errore (codice " + rc + "): " + stText
                             + ".\nQui sotto trovi gli errori; il log completo e' nella console e nel file " + logFile().getName() + ".",
-                            stepErrors.get(row), "Continua comunque", "Interrompi", "Apri il log");
-                        if (ch == 2) { File l = logFile(); if (l.isFile()) openFolder(l); ch = choose("Continuare con i passi successivi?", "Continua", "Interrompi") == 0 ? 0 : 1; }
+                            stepErrors.get(row), "Continua comunque", "Interrompi", "Vedi il report");
+                        if (ch == 2) { showReport(row); ch = choose("Continuare con i passi successivi?", "Continua", "Interrompi") == 0 ? 0 : 1; }
                         if (ch != 0) break;
                     }
                 }
                 int nOk = 0, nErr = 0;
                 Map<String, String> saved = new KitState(kitDir).load();
                 for (int i : rows) { String v = saved.get(model.steps.get(i).file); if (v == null) continue; if (v.startsWith("ERRORE") || v.startsWith("DIFFERENZE")) nErr++; else if (v.startsWith("OK") || v.equals("IDENTICO")) nOk++; }
-                append("\n==== fine: " + nOk + " passi OK" + (nErr > 0 ? ", " + nErr + " CON ERRORI (doppio clic sulla riga del passo, o pulsante Errori, per leggerli)" : "") + "\n");
+                append("\n==== fine: " + nOk + " passi OK" + (nErr > 0 ? ", " + nErr + " CON ERRORI (doppio clic sulla riga del passo, o pulsante Report errori, per leggerli)" : "") + "\n");
                 doneMsg = nErr > 0 ? "Finito con " + nErr + " passi in errore: doppio clic sulla riga per i dettagli" : "Finito";
+                append("\n" + writeReport(rows));
             }});
         }
 
@@ -1525,6 +1658,10 @@ final class Gui {
                         if (stt.equals("nessuna") || stt.equals("interrotta")) append("\n[la sequenza non risulta in esecuzione sul server: " + stt + "]\n");
                         else append("\n==== sequenza finita con codice " + stt + "\n");
                         collectPipeErrors(all.toString());
+                        List<Integer> rws = new ArrayList<Integer>();
+                        Map<String, String> sv = new KitState(kitDir).load();
+                        for (int i = 0; i < model.steps.size(); i++) if (sv.containsKey(model.steps.get(i).file)) rws.add(i);
+                        append("\n" + writeReport(rws));
                         doneMsg = stt.equals("0") ? "Sequenza completata" : "Sequenza finita con passi in errore o saltati: doppio clic sul passo per i dettagli";
                         refreshJobs();
                         return;
@@ -1537,17 +1674,24 @@ final class Gui {
             }
         }
 
-        /** Divide il log della sequenza per passo (righe "==== PASSO x") e memorizza gli errori dei passi non riusciti. */
+        /** Divide il log della sequenza per passo (righe "==== PASSO x"), salva l'output di ciascuno e memorizza gli errori dei passi non riusciti. */
         void collectPipeErrors(String log) {
             String[] parts = log.split("(?m)^==== PASSO ");
             Map<String, String> saved = new KitState(kitDir).load();
+            java.util.regex.Pattern esito = java.util.regex.Pattern.compile("---- esito \\S+: (.*) in (\\d+)s ----");
             for (String part : parts) {
-                int sp = part.indexOf(' ');
-                if (sp <= 0) continue;
-                String file = part.substring(0, sp);
+                java.util.regex.Matcher fm = java.util.regex.Pattern.compile("^(\\S+?):?\\s").matcher(part);
+                if (!fm.find()) continue;
+                String file = fm.group(1);
+                int row = -1;
+                for (int i = 0; i < model.steps.size(); i++) if (model.steps.get(i).file.equals(file)) row = i;
+                if (row < 0) continue;
                 String v = saved.get(file);
-                if (v == null || !(v.startsWith("ERRORE") || v.startsWith("CON "))) continue;
-                for (int i = 0; i < model.steps.size(); i++) if (model.steps.get(i).file.equals(file)) stepErrors.put(i, errorText(part));
+                long secs = -1;
+                java.util.regex.Matcher em = esito.matcher(part);
+                if (em.find()) { v = em.group(1); secs = Long.parseLong(em.group(2)); }
+                StepLog.save(kitDir, file, v == null ? "" : v, secs, part);
+                if (v != null && (v.startsWith("ERRORE") || v.startsWith("CON "))) stepErrors.put(row, errorText(part));
             }
         }
 
