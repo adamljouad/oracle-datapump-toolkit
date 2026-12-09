@@ -202,8 +202,13 @@ public final class Generator {
         expo.add("logtime=all"); expo.add("metrics=yes");
         if (!extraExp.isEmpty()) expo.add(extraExp);
 
-        List<String> exto = new ArrayList<String>(Arrays.asList("full=y", "content=metadata_only", ddlOn ? "include=PROFILE,DB_LINK" : "include=ROLE,PROFILE,DB_LINK",
+        List<String> exto = new ArrayList<String>(Arrays.asList("full=y", "content=metadata_only", "parfile=extra_" + dump + ".par",
             "directory=" + dpDir, "dumpfile=extra_" + dump + ".dmp", "logfile=exp_extra_" + dump + ".log"));
+        // filtri sui nomi (in un parfile per non avere problemi di apici): solo profili/ruoli/db link collegati agli schemi migrati
+        StringBuilder xp = new StringBuilder();
+        xp.append("include=PROFILE:\"IN (select profile from dba_users where username in (" + schemaIn + ") and profile <> 'DEFAULT')\"\n");
+        if (!ddlOn) xp.append("include=ROLE:\"IN (select role from dba_roles where oracle_maintained = 'N' and " + roleFilter(schemaIn, rolesScope) + ")\"\n");
+        xp.append("include=DB_LINK:\"IN (select db_link from dba_db_links where owner in (" + schemaIn + ",'PUBLIC'))\"\n");
         if (srcRac.equals("TRUE")) exto.add("cluster=n");
         if (encr.equals("yes")) { exto.add("encryption=all"); exto.add("encryption_pwd_prompt=yes"); }
 
@@ -273,7 +278,7 @@ public final class Generator {
         T.put("__DP_DIR__", dpDir); T.put("__DP_PATH__", dpPath); T.put("__TGT_DP_DIR__", tgtDpDir); T.put("__TGT_DP_PATH__", tgtDpPath);
         T.put("__DUMP__", dump); T.put("__SCN__", scn); T.put("__PAR__", par); T.put("__DBLINK__", dblink);
         T.put("__SCHEMA_IN__", schemaIn); T.put("__TGT_IN__", tgtIn);
-        T.put("__EXPOPTS__", joinOpts(expo)); T.put("__EXTOPTS__", joinOpts(exto)); T.put("__IMPOPTS__", joinOpts(impo));
+        T.put("__EXPOPTS__", joinOpts(expo)); T.put("__EXTOPTS__", joinOpts(exto)); T.put("__EXTPAR__", xp.toString().trim()); T.put("__IMPOPTS__", joinOpts(impo));
         T.put("__COPYFILES__", ddlOn ? " ddl___DUMP___*.sql".replace("___DUMP___", "_" + dump + "_") : "");
         T.put("__ROLESECT__", ddlOn ? ROLESECT : "");
         T.put("__ROLEFILT__", roleFilter(schemaIn, rolesScope));

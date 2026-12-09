@@ -3,6 +3,10 @@
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
 
+## Correzione 2.8.1 - profili/ruoli/db link dell'export extra
+
+L'export extra (`25_export_extra.sh`) usava `full=y include=PROFILE,DB_LINK` senza filtri, quindi portava **tutti** i profili (e i db link, e i ruoli con DDL spento) del database. Ora il filtro sui nomi e' in `extra_<dump>.par`: solo i profili degli utenti migrati, i ruoli collegati a loro (catena inclusa, secondo `ROLES_SCOPE`) e i db link degli schemi + PUBLIC. Lo shim `_pw.sh` unisce il parfile al proprio.
+
 ## Novita' 2.8.0 - log settorializzato
 
 - Console: ogni passo ha intestazione `==== [n/N] passo - lato ====` e piede `-- esito passo: stato in durata | errori: X da controllare, Y a cascata, Z attesi` con le prime cause probabili.

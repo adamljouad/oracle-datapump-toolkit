@@ -23,8 +23,12 @@ user="${conn%%@*}"
 if [ "$user" = "$conn" ]; then cred="$user/$pw"; else cred="$user/$pw@${conn#*@}"; fi
 pf="$(mktemp /tmp/dpkit.pf.XXXXXXXX)"; chmod 600 "$pf"
 printf 'userid=%s\n' "$cred" > "$pf"
+args=()
+for a in "$@"; do
+  case "$a" in parfile=*) [ -f "${a#parfile=}" ] && cat "${a#parfile=}" >> "$pf" ;; *) args+=("$a") ;; esac
+done
 ( sleep 30; rm -f "$pf" ) >/dev/null 2>&1 &
-"$real" "parfile=$pf" "$@"; rc=$?
+"$real" "parfile=$pf" "${args[@]}"; rc=$?
 rm -f "$pf"
 exit $rc
 EOS

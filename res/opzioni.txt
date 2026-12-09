@@ -18,7 +18,7 @@
 # CONTENT="all"                # all | metadata_only | data_only
 # INCLUDE_DDL="yes"            # yes = DDL di profili, ruoli, utenti (password, quote) e grant dei ruoli (passi 26, 36, 56); ignorato con i remap
 # ROLES_SCOPE="utenti"        # utenti = solo i ruoli custom usati dagli schemi (assegnati, a catena, o con grant su loro oggetti); tutti = tutti i ruoli custom
-# INCLUDE_EXTRA="yes"          # yes = esporta anche ruoli, profili e db link (full=y include=ROLE,PROFILE,DB_LINK)
+# INCLUDE_EXTRA="yes"          # yes = esporta anche profili, ruoli e db link COLLEGATI agli schemi migrati (full=y con filtro sui nomi)
 # EXTRA_EXPDP=""               # parametri extra, es: exclude=table:"IN ('LOG_TMP')"
 #
 # Import
