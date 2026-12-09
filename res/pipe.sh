@@ -3,6 +3,7 @@
 # staccato dal terminale (continua anche a programma chiuso). Gira sul server sorgente.
 #   _pipe.sh start <TGT_HOST> <SSH_USER> <CONF s|n> <SRC:passo|TGT:passo>...   stdin: riga 1 password sorgente, riga 2 password target
 #   _pipe.sh poll <offset>      stampa il log dal byte offset, lo stato dei passi (DPKIT_ST;passo;stato) e DPKIT_PIPE;run|codice|nessuna|interrotta;dimensione
+#   _pipe.sh check <TGT_HOST> <SSH_USER>   controllo preliminare (righe DPKIT_CHK;OK|KO;descrizione), nessuna modifica
 #   _pipe.sh stop               ferma l'orchestratore (i job Data Pump gia' partiti sul server continuano)
 # Le password restano solo nell'ambiente del processo (visibile solo a oracle e root): mai su disco, mai tra gli argomenti, mai nel log.
 cd "$(dirname "$0")" || exit 1
@@ -28,6 +29,23 @@ case "$1" in
     elif alive; then echo "DPKIT_PIPE;run;$S"
     elif [ -f "$PIDF" ]; then echo "DPKIT_PIPE;interrotta;$S"
     else echo "DPKIT_PIPE;nessuna;$S"; fi
+    exit 0 ;;
+  check)
+    TH="$2"; SU="$3"; SSHO="-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10"
+    ok() { echo "DPKIT_CHK;OK;$1"; }; ko() { echo "DPKIT_CHK;KO;$1"; }
+    [ -f ./_run_src.sh ] && ok "sorgente: script di avvio presente" || ko "sorgente: manca _run_src.sh (kit non copiato?)"
+    bash ./_run_src.sh bash -c 'test -x "$ORACLE_HOME/bin/expdp"' && ok "sorgente: expdp trovato in ORACLE_HOME" || ko "sorgente: expdp non trovato (ORACLE_HOME/ORACLE_SID giusti?)"
+    if [ -n "$TH" ]; then
+      if ssh $SSHO "$SU@$TH" true 2>/tmp/dpkit_chk.err; then
+        ok "ssh $SU@$TH senza password: funziona"
+        ssh $SSHO "$SU@$TH" "test -f '$KIT'/_pw.sh && test -f '$KIT'/_run_tgt.sh" && ok "target: kit presente in ~/$KIT" || ko "target: kit non trovato in ~/$KIT (copia del kit non riuscita?)"
+        ssh $SSHO "$SU@$TH" "bash '$KIT'/_run_tgt.sh bash -c 'test -x \"\$ORACLE_HOME/bin/impdp\"'" && ok "target: impdp trovato in ORACLE_HOME" || ko "target: impdp non trovato (ORACLE_HOME/ORACLE_SID giusti?)"
+      else
+        ko "ssh $SU@$TH non riuscito: $(tr '\n' ' ' < /tmp/dpkit_chk.err | cut -c1-160). Prova: ssh -o BatchMode=yes $SU@$TH true  (chiave cambiata: ssh-keygen -R $TH; password richiesta: ssh-copy-id $SU@$TH)"
+      fi
+      rm -f /tmp/dpkit_chk.err
+    fi
+    echo "DPKIT_CHK;FINE;"
     exit 0 ;;
   stop)
     if alive; then

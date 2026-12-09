@@ -1447,6 +1447,23 @@ final class Gui {
             final List<String> fsteps = steps;
             async("Sequenza autonoma", new Runnable() { public void run() {
                 if (!ensurePrepared(cs, "SRC") || !ensurePrepared(ct, "TGT")) { append("Copia del kit non riuscita: sequenza non avviata.\n"); return; }
+                // controllo preliminare dal sorgente: ssh verso il target, kit e binari Oracle
+                int[] crc = new int[1];
+                String chk = session.capture(Session.pipeCommand(cs, kitDir, kit.dir, java.util.Arrays.asList("check", fhost, fuser)), kitDir, null, crc);
+                StringBuilder rep = new StringBuilder(); boolean bad = false, any = false;
+                for (String line : chk.split("\\r?\\n")) {
+                    if (!line.startsWith("DPKIT_CHK;")) continue;
+                    String[] p = line.split(";", 3);
+                    if (p.length < 3 || p[1].equals("FINE")) { if (p.length >= 2 && p[1].equals("FINE")) any = true; continue; }
+                    rep.append(p[1].equals("OK") ? "  OK  " : "  ERRORE  ").append(p[2]).append('\n');
+                    if (p[1].equals("KO")) bad = true;
+                }
+                append("\nControllo preliminare:\n" + (rep.length() == 0 ? "  (nessuna risposta dal server)\n" : rep.toString()));
+                if (!any || bad) {
+                    int cc = chooseText("Controllo preliminare", any ? "Qualcosa non va: la sequenza si fermerebbe. Conviene sistemare prima." : "Il controllo non ha risposto (server raggiungibile? kit copiato?).",
+                        rep.length() == 0 ? chk : rep.toString(), "Annulla", "Avvia comunque");
+                    if (cc != 1) { append("Avvio annullato dopo il controllo preliminare.\n"); return; }
+                }
                 List<String> args = new ArrayList<String>();
                 args.add("start"); args.add(fhost); args.add(fuser); args.add(fconf); args.addAll(fsteps);
                 int[] rc = new int[1];

@@ -3,6 +3,9 @@
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
 
+## Novita' 2.6.3
+- **Controllo preliminare** prima di avviare la sequenza autonoma: dal sorgente verifica ssh senza password verso il target, kit presente sul target e `expdp`/`impdp` nei due ORACLE_HOME (`_pipe.sh check`, nessuna modifica). Se qualcosa non va vedi l'errore subito e scegli: Annulla o Avvia comunque.
+
 ## Correzione 2.6.2
 - Passo 40 (copia dump): ssh/scp con BatchMode, `StrictHostKeyChecking=accept-new` e timeout. Una chiave host sconosciuta viene accettata da sola; se non riesce, il messaggio indica cosa provare (chiave cambiata: `ssh-keygen -R`; password richiesta: `ssh-copy-id`).
 
