@@ -106,6 +106,24 @@ fi
 DP_DIR="DP_DIR"; DP_PATH=""
 if [ -n "$DPDIR_RAW" ]; then DP_DIR="${DPDIR_RAW%%|*}"; DP_PATH="${DPDIR_RAW#*|}"; fi
 
+# servizi attivi e porta del listener: servono solo a proporre SRC_TNS/TGT_TNS (se la query fallisce restano vuoti)
+SERVICES=$(sqlplus -s / as sysdba 2>/dev/null <<'EOSQL'
+set pagesize 0 feedback off heading off verify off trimspool on linesize 4000 echo off
+select listagg(name,',') within group (order by name) from v$active_services where name not like 'SYS$%' and name not like '%XDB';
+exit
+EOSQL
+)
+SERVICES=$(echo "$SERVICES" | tr -d ' \r\n')
+echo "$SERVICES" | grep -qE 'ORA-|SP2-|ERROR' && SERVICES=""
+LPORT=$(sqlplus -s / as sysdba 2>/dev/null <<'EOSQL'
+set pagesize 0 feedback off heading off verify off trimspool on linesize 4000 echo off
+select value from v$parameter where name='local_listener';
+exit
+EOSQL
+)
+LPORT=$(echo "$LPORT" | grep -oiE 'PORT *= *[0-9]+' | head -1 | grep -oE '[0-9]+')
+LPORT=${LPORT:-1521}
+
 HOSTN=$(hostname -f 2>/dev/null || hostname)
 
 # ---------------------------------------------------------------- schemi (solo sorgente)
@@ -179,6 +197,8 @@ if [ -n "$DB_DFSAMPLE" ] && [ "${DB_DFSAMPLE#+}" = "$DB_DFSAMPLE" ]; then DF_DIR
 {
   if [ "$MODE" = "src" ]; then
     echo "SRC_HOST=$HOSTN"
+    echo "SRC_SERVICES=$SERVICES"
+    echo "SRC_PORT=$LPORT"
     echo "SRC_SID=$DB_SID"
     echo "SRC_UNIQUE=$DB_UNIQUE"
     echo "SRC_VERSION=$DB_VERFULL"
@@ -209,6 +229,8 @@ if [ -n "$DB_DFSAMPLE" ] && [ "${DB_DFSAMPLE#+}" = "$DB_DFSAMPLE" ]; then DF_DIR
     echo "TGT_OMF=$DB_OMF"
     echo "TGT_WALLET=$DB_WALLET"
     echo "TGT_HOST=$HOSTN"
+    echo "TGT_SERVICES=$SERVICES"
+    echo "TGT_PORT=$LPORT"
     echo "TGT_SID=$DB_SID"
     echo "TGT_UNIQUE=$DB_UNIQUE"
     echo "TGT_VERSION_FULL=$DB_VERFULL"
@@ -225,6 +247,7 @@ if [ -n "$DB_DFSAMPLE" ] && [ "${DB_DFSAMPLE#+}" = "$DB_DFSAMPLE" ]; then DF_DIR
   echo "versione $DB_VERFULL | compatible $DB_COMPAT | ruolo $DB_ROLE | RAC (cluster_database): $DB_RAC"
   echo "charset $DB_CHARSET / $DB_NCHARSET | CPU $DB_CPU | SCN $DB_SCN (da riprendere subito prima dell'export)"
   echo "directory: $DP_DIR -> ${DP_PATH:-<non esiste: va creata, vedi sezione 3 del brogliaccio>}"
+  echo "servizi attivi: ${SERVICES:-<non letti>} | porta del listener: $LPORT"
   echo "multitenant (CDB): $DB_CDB, container: $DB_CON | datafile su: $DB_STORAGE | db_create_file_dest (OMF): ${DB_OMF:-<vuoto>} | wallet TDE: $DB_WALLET"
   if [ "$MODE" = "src" ]; then
     echo "colonne cifrate negli schemi: $N_ENC | tablespace cifrati nel database: $N_ENCTS | colonne LONG/LONG RAW: $N_LONG"

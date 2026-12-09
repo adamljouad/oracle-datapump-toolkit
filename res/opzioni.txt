@@ -1,0 +1,28 @@
+# ============================================================ OPZIONI (default tra virgolette)
+# Metodo: dump = export su file + copia + import;  network = import diretto via db link (serve DBLINK)
+# METODO="dump"
+# DBLINK="LNK_SRC"
+#
+# Utente Data Pump e utente SSH per la copia
+# DB_USER="system"
+# TGT_DB_USER=""      (utente Data Pump sul target; vuoto = lo stesso di DB_USER)
+# SSH_USER="oracle"
+#
+# Nome del directory object sul target (default: lo stesso del sorgente)
+# TGT_DP_DIR=""
+#
+# Export
+# FLASHBACK="scn"              # scn = consistente a un SCN ripreso al momento dell'export; none = nessuno
+# COMPRESSION="none"           # none | metadata_only | all  (all richiede la licenza Advanced Compression)
+# EXCLUDE_STATS="yes"          # yes = non porta le statistiche (si raccolgono dopo)
+# CONTENT="all"                # all | metadata_only | data_only
+# INCLUDE_DDL="yes"            # yes = DDL di profili, ruoli, utenti (password, quote) e grant dei ruoli (passi 26, 36, 56); ignorato con i remap
+# INCLUDE_EXTRA="yes"          # yes = esporta anche ruoli, profili e db link (full=y include=ROLE,PROFILE,DB_LINK)
+# EXTRA_EXPDP=""               # parametri extra, es: exclude=table:"IN ('LOG_TMP')"
+#
+# Import
+# TABLE_EXISTS_ACTION="skip"   # skip | append | truncate | replace
+# DISABLE_ARCHIVE_LOGGING="no" # yes = meno redo, ma NON usarlo se il target ha uno standby
+# REMAP_SCHEMA=""              # es: APP:APP_NEW,HR:HR_NEW
+# REMAP_TABLESPACE=""          # es: USERS:DATA01
+# EXTRA_IMPDP=""               # parametri extra

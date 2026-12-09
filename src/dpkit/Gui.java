@@ -1,0 +1,1534 @@
+package dpkit;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Desktop;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.awt.Insets;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+
+import javax.swing.BorderFactory;
+import javax.swing.ButtonGroup;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JFileChooser;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JPasswordField;
+import javax.swing.JRadioButton;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import javax.swing.table.AbstractTableModel;
+import javax.swing.table.DefaultTableCellRenderer;
+
+/** La finestra: 1 Raccogli, 2 Configura, 3 Esegui, con una console comune in basso. */
+final class Gui {
+    private Gui() {}
+
+    static void start() {
+        SwingUtilities.invokeLater(new Runnable() {
+            public void run() {
+                setLaf();
+                final JFrame f = new JFrame("Oracle Data Pump Toolkit " + Main.VERSIONE);
+                final App app = new App(f);
+                f.setContentPane(app.root);
+                f.setSize(1180, 860);
+                f.setLocationRelativeTo(null);
+                f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+                f.addWindowListener(new java.awt.event.WindowAdapter() {
+                    public void windowClosing(java.awt.event.WindowEvent e) { app.saveSettings(); }
+                });
+                f.setVisible(true);
+            }
+        });
+    }
+
+    /** Solo per le prove senza schermo: costruisce il contenuto senza aprire la finestra. */
+    static JComponent buildForTest(File workDir, int tab, boolean merge, boolean generate) {
+        App a = new App(null, workDir);
+        if (merge) a.doMerge();
+        if (generate) a.doGenerate();
+        a.tabs.setSelectedIndex(tab + 1);
+        return a.root;
+    }
+
+    static void setLaf() {
+        try {
+            String os = System.getProperty("os.name", "").toLowerCase();
+            if (os.contains("win") || os.contains("mac")) UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            else for (UIManager.LookAndFeelInfo i : UIManager.getInstalledLookAndFeels())
+                if ("Nimbus".equals(i.getName())) { UIManager.setLookAndFeel(i.getClassName()); break; }
+        } catch (Exception ignored) {
+            // resta l'aspetto standard
+        }
+    }
+
+    // ====================================================================== campi del config
+
+    private static final class Def {
+        final String key, label, hint, dflt;
+        final String[] options;
+        Def(String key, String label, String hint, String dflt, String... options) {
+            this.key = key; this.label = label; this.hint = hint; this.dflt = dflt; this.options = options;
+        }
+    }
+
+    private static final Object[][] SECTIONS = {
+        {"Connessioni", new Def[] {
+            new Def("SRC_TNS", "Connessione al sorgente", "host:porta/servizio oppure alias di tnsnames.ora. Per un PDB serve il service del PDB", ""),
+            new Def("TGT_TNS", "Connessione al target", "come sopra, ma vista dal sorgente (in modalità dump serve a 20_export e 50_import)", ""),
+            new Def("TGT_HOST", "IP del target", "raggiungibile dal sorgente; non l'IP NAT di VirtualBox (10.0.2.15)", ""),
+        }},
+        {"Cosa migrare", new Def[] {
+            new Def("APP_SCHEMA", "Schemi", "separati da virgola", ""),
+            new Def("DUMP_FILE", "Nome del dump", "senza estensione", ""),
+            new Def("DP_DIR", "Directory object", "", "DP_DIR"),
+            new Def("DP_PATH", "Cartella sul sorgente", "", ""),
+            new Def("TGT_DP_PATH", "Cartella sul target", "", ""),
+            new Def("PARALLEL", "Parallelismo", "proposto in base alle CPU del server più piccolo", "2"),
+            new Def("FILESIZE", "Dimensione dei file dump", "", "5G"),
+            new Def("SCN", "SCN", "indicativo: 20_export riprende quello fresco", ""),
+        }},
+        {"Tablespace sul target", new Def[] {
+            new Def("TS_LIST", "Tablespace (NOME:MB)", "ricavati dal sorgente; vuoto = nessuno da creare", ""),
+            new Def("TGT_DF_DIR", "Cartella dei datafile", "vuoto = OMF; per ASM senza OMF: +DISKGROUP", ""),
+        }},
+        {"Opzioni", new Def[] {
+            new Def("METODO", "Metodo", "dump = export su file; network = import diretto via db link (mai provato)", "dump", "dump", "network"),
+            new Def("DBLINK", "Nome del db link", "solo per il metodo network", ""),
+            new Def("DB_USER", "Utente Data Pump (sorgente)", "", "system"),
+            new Def("TGT_DB_USER", "Utente Data Pump sul target", "vuoto = lo stesso del sorgente", ""),
+            new Def("SSH_USER", "Utente per la copia scp", "", "oracle"),
+            new Def("FLASHBACK", "Consistenza", "scn = export consistente", "scn", "scn", "none"),
+            new Def("COMPRESSION", "Compressione", "all richiede Advanced Compression", "none", "none", "metadata_only", "all"),
+            new Def("EXCLUDE_STATS", "Escludi statistiche", "", "yes", "yes", "no"),
+            new Def("CONTENT", "Contenuto", "", "all", "all", "metadata_only", "data_only"),
+            new Def("INCLUDE_DDL", "Profili, ruoli, utenti e loro grant (DDL)", "ricrea utenti con password, quote e grant dei ruoli (ignorato con i remap)", "yes", "yes", "no"),
+            new Def("INCLUDE_EXTRA", "Ruoli, profili, db link", "esporta e importa anche questi", "yes", "yes", "no"),
+            new Def("TABLE_EXISTS_ACTION", "Se la tabella esiste", "", "skip", "skip", "append", "truncate", "replace"),
+            new Def("DISABLE_ARCHIVE_LOGGING", "Disabilita archive log in import", "NON con uno standby sul target", "no", "no", "yes"),
+            new Def("ENCRYPTION", "Dump cifrato", "obbligatorio con dati TDE", "no", "no", "yes"),
+            new Def("SRC_RAC", "Sorgente RAC", "TRUE aggiunge cluster=n", "", "", "TRUE", "FALSE"),
+            new Def("TGT_VERSION", "version= dell'export", "solo se il target ha compatible più basso", ""),
+            new Def("REMAP_SCHEMA", "Remap schema", "VECCHIO:NUOVO, separati da virgola", ""),
+            new Def("REMAP_TABLESPACE", "Remap tablespace", "VECCHIO:NUOVO, separati da virgola", ""),
+            new Def("TGT_DP_DIR", "Directory object sul target", "vuoto = lo stesso del sorgente", ""),
+            new Def("EXTRA_EXPDP", "Parametri extra expdp", "es: exclude=table:\"IN ('LOG')\"", ""),
+            new Def("EXTRA_IMPDP", "Parametri extra impdp", "", ""),
+        }},
+    };
+
+    // ====================================================================== form di connessione
+
+    private static final class ConnForm {
+        final JPanel panel = new JPanel(new GridBagLayout());
+        final JRadioButton local = new JRadioButton("Su questo computer (Linux con Oracle)");
+        final JRadioButton ssh = new JRadioButton("Via SSH (richiede accesso con chiave)");
+        final JTextField host = new JTextField(), user = new JTextField("oracle"), sid = new JTextField(),
+                home = new JTextField(), pdb = new JTextField(), schemi = new JTextField();
+
+        ConnForm(String titolo, boolean sorgente) {
+            panel.setBorder(BorderFactory.createTitledBorder(titolo));
+            ButtonGroup g = new ButtonGroup();
+            g.add(local); g.add(ssh);
+            GridBagConstraints c = new GridBagConstraints();
+            c.insets = new Insets(3, 6, 3, 6); c.anchor = GridBagConstraints.WEST; c.fill = GridBagConstraints.HORIZONTAL;
+            c.gridx = 0; c.gridy = 0; c.gridwidth = 2; panel.add(local, c);
+            c.gridy = 1; panel.add(ssh, c);
+            c.gridwidth = 1;
+            int y = 2;
+            y = row(c, y, "Host / IP", host);
+            y = row(c, y, "Utente SSH", user);
+            y = row(c, y, "ORACLE_SID", sid);
+            y = row(c, y, "ORACLE_HOME", home);
+            y = row(c, y, "PDB (se multitenant)", pdb);
+            if (sorgente) y = row(c, y, "Schemi (vuoto = tutti)", schemi);
+            ssh.addActionListener(e -> toggle());
+            local.addActionListener(e -> toggle());
+            local.setSelected(true);
+            toggle();
+        }
+
+        private int row(GridBagConstraints c, int y, String label, JTextField f) {
+            c.gridy = y; c.gridx = 0; c.weightx = 0; panel.add(new JLabel(label), c);
+            c.gridx = 1; c.weightx = 1; panel.add(f, c);
+            return y + 1;
+        }
+
+        void toggle() { host.setEnabled(ssh.isSelected()); user.setEnabled(ssh.isSelected()); }
+
+        void read(Conn c) {
+            c.ssh = ssh.isSelected(); c.host = host.getText().trim(); c.user = user.getText().trim();
+            c.sid = sid.getText().trim(); c.home = home.getText().trim(); c.pdb = pdb.getText().trim(); c.schemi = schemi.getText().trim();
+        }
+
+        void write(Conn c) {
+            ssh.setSelected(c.ssh); local.setSelected(!c.ssh);
+            host.setText(c.host); user.setText(c.user); sid.setText(c.sid); home.setText(c.home); pdb.setText(c.pdb); schemi.setText(c.schemi);
+            toggle();
+        }
+    }
+
+    // ====================================================================== tabella dei passi
+
+    private static final class StepModel extends AbstractTableModel {
+        List<Steps.Step> steps = new ArrayList<Steps.Step>();
+        List<Boolean> on = new ArrayList<Boolean>();
+        List<String> status = new ArrayList<String>();
+        final String[] cols = {"", "#", "Dove", "Script", "Cosa fa", "Stato"};
+
+        void set(List<Steps.Step> s) {
+            steps = s; on.clear(); status.clear();
+            for (Steps.Step st : s) { on.add(!st.optional); status.add(""); }
+            fireTableDataChanged();
+        }
+        public int getRowCount() { return steps.size(); }
+        public int getColumnCount() { return cols.length; }
+        public String getColumnName(int c) { return cols[c]; }
+        public Class<?> getColumnClass(int c) { return c == 0 ? Boolean.class : String.class; }
+        public boolean isCellEditable(int r, int c) { return c == 0; }
+        public Object getValueAt(int r, int c) {
+            Steps.Step s = steps.get(r);
+            switch (c) {
+                case 0: return on.get(r);
+                case 1: return String.valueOf(r + 1);
+                case 2: return s.side.equals("SRC") ? "SORGENTE" : s.side.equals("TGT") ? "TARGET" : "confronto";
+                case 3: return s.isCompare() ? (s.file.equals("@conta") ? "conteggi righe" : "struttura e hash") : s.file;
+                case 4: return s.desc + (s.optional ? "  [facoltativo]" : "");
+                default: return status.get(r);
+            }
+        }
+        public void setValueAt(Object v, int r, int c) { if (c == 0) { on.set(r, (Boolean) v); fireTableCellUpdated(r, c); } }
+        void setStatus(int r, String s) { status.set(r, s); fireTableCellUpdated(r, 5); }
+    }
+
+    // ====================================================================== applicazione
+
+    private static final class App implements Session.UI {
+        final JFrame frame;
+        final JPanel root = new JPanel(new BorderLayout());
+        File workDir;
+        final Properties props = new Properties();
+        final Conn src = new Conn(), tgt = new Conn();
+        final ConnForm srcForm = new ConnForm("SORGENTE", true), tgtForm = new ConnForm("TARGET", false);
+        final JTabbedPane tabs = new JTabbedPane();
+        final JTextArea console = new JTextArea();
+        final JTextField consoleIn = new JTextField();
+        final JTextField workField = new JTextField();
+        final JLabel srcStatus = new JLabel(), tgtStatus = new JLabel();
+        final JButton btnMerge = new JButton("Unisci e continua  →");
+        final Map<String, JComponent> fields = new LinkedHashMap<String, JComponent>();
+        final Map<String, String> hidden = new LinkedHashMap<String, String>();
+        final javax.swing.JTextPane notes = new javax.swing.JTextPane();
+        final JLabel kitLabel = new JLabel("Nessun kit generato.");
+        final StepModel model = new StepModel();
+        final JTable table = new JTable(model);
+        final JCheckBox chkConfirm = new JCheckBox("Chiedi conferma prima di ogni passo", true);
+        final List<JButton> actionButtons = new ArrayList<JButton>();
+        final Map<Integer, String> stepErrors = new java.util.concurrent.ConcurrentHashMap<Integer, String>();
+        final JLabel credLbl = new JLabel();
+        volatile String doneMsg;
+        final JButton btnCancel = new JButton("Annulla");
+        final JLabel statusLbl = new JLabel("Pronto");
+        final javax.swing.JProgressBar progress = new javax.swing.JProgressBar();
+        final StringBuilder capture = new StringBuilder();
+        volatile boolean capturing;
+        char[] pwSrc, pwTgt;                       // password Data Pump: solo in memoria, mai su file ne' nel log
+        volatile String curSide = "";
+        final JCheckBox chkBg = new JCheckBox("Export/import in background sul server", true);
+        int pollSeconds = Integer.getInteger("dpkit.poll", 15);
+        final JCheckBox chkAdv = new JCheckBox("Mostra opzioni avanzate");
+        JPanel advPanel;
+        final Session session = new Session(this);
+        final ExecutorService pool = Executors.newSingleThreadExecutor(new ThreadFactory() {
+            public Thread newThread(Runnable r) { Thread t = new Thread(r, "lavoro"); t.setDaemon(true); return t; }
+        });
+        Generator.Kit kit;
+        File kitDir;
+        final Set<String> prepared = new HashSet<String>();
+
+        App(JFrame frame) { this(frame, null); }
+
+        App(JFrame frame, File forcedWork) {
+            this.frame = frame;
+            workDir = forcedWork != null ? forcedWork : defaultWorkDir();
+            workDir.mkdirs();
+            loadSettings();
+            root.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+
+            JPanel top = new JPanel(new BorderLayout(6, 0));
+            top.add(new JLabel("Cartella di lavoro:"), BorderLayout.WEST);
+            workField.setText(workDir.getAbsolutePath());
+            workField.setEditable(false);
+            top.add(workField, BorderLayout.CENTER);
+            JButton pick = new JButton("Cambia...");
+            pick.addActionListener(e -> chooseWorkDir());
+            JButton open = new JButton("Apri");
+            open.addActionListener(e -> openFolder(workDir));
+            JPanel tb = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+            tb.add(pick); tb.add(open);
+            top.add(tb, BorderLayout.EAST);
+            top.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
+            root.add(top, BorderLayout.NORTH);
+
+            tabs.addTab("Lavori", buildJobsTab());
+            tabs.addTab("1  Raccogli", buildCollectTab());
+            tabs.addTab("2  Configura", buildConfigTab());
+            tabs.addTab("3  Esegui", buildRunTab());
+
+            console.setEditable(false);
+            console.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+            console.setLineWrap(true);
+            JPanel cp = new JPanel(new BorderLayout(0, 4));
+            JPanel ch = new JPanel(new BorderLayout());
+            JLabel cl = new JLabel("Console");
+            cl.setFont(cl.getFont().deriveFont(Font.BOLD));
+            ch.add(cl, BorderLayout.WEST);
+            JPanel cb = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+            JButton clear = new JButton("Pulisci"), openLog = new JButton("Apri log");
+            clear.addActionListener(e -> console.setText(""));
+            openLog.addActionListener(e -> { File l = logFile(); if (l.isFile()) openFolder(l); else info("Il log non esiste ancora."); });
+            cb.add(clear); cb.add(openLog);
+            ch.add(cb, BorderLayout.EAST);
+            cp.add(ch, BorderLayout.NORTH);
+            cp.add(new JScrollPane(console), BorderLayout.CENTER);
+            JPanel in = new JPanel(new BorderLayout(6, 0));
+            in.add(new JLabel("Risposta manuale:"), BorderLayout.WEST);
+            in.add(consoleIn, BorderLayout.CENTER);
+            JButton send = new JButton("Invia");
+            JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+            right.add(send); right.add(btnCancel);
+            in.add(right, BorderLayout.EAST);
+            cp.add(in, BorderLayout.SOUTH);
+            cp.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
+            send.addActionListener(e -> sendManual());
+            consoleIn.addActionListener(e -> sendManual());
+            btnCancel.addActionListener(e -> { session.cancel(); append("\n[annullato]\n"); });
+            btnCancel.setEnabled(false);
+
+            JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, cp);
+            split.setResizeWeight(0.68);
+            split.setBorder(null);
+            root.add(split, BorderLayout.CENTER);
+            JPanel sb = new JPanel(new BorderLayout(8, 0));
+            statusLbl.setForeground(new Color(0x55, 0x55, 0x55));
+            sb.add(statusLbl, BorderLayout.CENTER);
+            progress.setIndeterminate(true);
+            progress.setVisible(false);
+            progress.setPreferredSize(new Dimension(120, 12));
+            sb.add(progress, BorderLayout.EAST);
+            sb.setBorder(BorderFactory.createEmptyBorder(6, 2, 0, 2));
+            root.add(sb, BorderLayout.SOUTH);
+            root.setPreferredSize(new Dimension(1100, 800));
+
+            srcForm.write(src); tgtForm.write(tgt);
+            loadConfig(Env.resource("/opzioni.txt"));      // valori di default
+            if (new File(workDir, "config.env").isFile()) {
+                try { loadConfig(Env.readText(new File(workDir, "config.env").toPath())); } catch (IOException ignored) { }
+            }
+            refreshEnvStatus();
+            refreshJobs();
+            tabs.setSelectedIndex(jobsModel.getRowCount() > 0 ? 0 : 1);
+            show("Cartella di lavoro: " + workDir.getAbsolutePath() + "\n");
+        }
+
+        // ---------------------------------------------------------------- scheda lavori
+
+        final javax.swing.table.DefaultTableModel jobsModel = new javax.swing.table.DefaultTableModel(new String[] {"Lavoro (kit)", "Ultima attivita'", "Stato"}, 0) {
+            public boolean isCellEditable(int r, int c) { return false; }
+        };
+        final JTable jobsTable = new JTable(jobsModel);
+        final List<File> jobDirs = new ArrayList<File>();
+
+        JComponent buildJobsTab() {
+            JPanel p = new JPanel(new BorderLayout(0, 8));
+            p.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+            p.add(new JLabel("<html><b>I tuoi lavori.</b> Ogni kit generato resta qui, anche dopo aver chiuso il programma. "
+                + "Selezionane uno e premi <b>Apri e continua</b>: ritrovi i passi gia' fatti e, se un export/import gira ancora sul server, ti riagganci al suo log.</html>"), BorderLayout.NORTH);
+            jobsTable.setRowHeight(28);
+            jobsTable.setShowGrid(false);
+            jobsTable.getColumnModel().getColumn(0).setPreferredWidth(260);
+            jobsTable.getColumnModel().getColumn(1).setPreferredWidth(170);
+            jobsTable.getColumnModel().getColumn(2).setPreferredWidth(420);
+            jobsTable.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+            jobsTable.addMouseListener(new java.awt.event.MouseAdapter() {
+                public void mouseClicked(java.awt.event.MouseEvent e) { if (e.getClickCount() == 2) openSelectedJob(false); }
+            });
+            jobsTable.getColumnModel().getColumn(2).setCellRenderer(new DefaultTableCellRenderer() {
+                public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean f, int r, int c) {
+                    Component x = super.getTableCellRendererComponent(t, v, sel, f, r, c);
+                    String d = v == null ? "" : v.toString();
+                    if (!sel) x.setForeground(d.contains("BACKGROUND") ? new Color(0x1f, 0x5f, 0xa8) : d.contains("errori") ? new Color(0xc6, 0x28, 0x28) : Color.DARK_GRAY);
+                    return x;
+                }
+            });
+            p.add(new JScrollPane(jobsTable), BorderLayout.CENTER);
+            JPanel b = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            JButton open = primary(new JButton("Apri e continua")), follow = new JButton("Apri e segui il background"), folder = new JButton("Apri cartella"), refresh = new JButton("Aggiorna");
+            open.addActionListener(e -> openSelectedJob(false));
+            follow.addActionListener(e -> openSelectedJob(true));
+            folder.addActionListener(e -> { int r = jobsTable.getSelectedRow(); if (r >= 0) openFolder(jobDirs.get(r)); });
+            refresh.addActionListener(e -> refreshJobs());
+            b.add(open); b.add(follow); b.add(folder); b.add(refresh);
+            JButton nuovo = new JButton("Nuovo lavoro");
+            nuovo.addActionListener(e -> tabs.setSelectedIndex(1));
+            b.add(nuovo);
+            p.add(b, BorderLayout.SOUTH);
+            return p;
+        }
+
+        /** Rilegge la cartella di lavoro: ogni sottocartella con config.usato.env e' un lavoro. */
+        void refreshJobs() {
+            jobDirs.clear();
+            File[] all = workDir.listFiles();
+            List<File> l = new ArrayList<File>();
+            if (all != null) for (File d : all) if (d.isDirectory() && new File(d, "config.usato.env").isFile()) l.add(d);
+            java.util.Collections.sort(l, new java.util.Comparator<File>() {
+                public int compare(File a, File b) { return Long.compare(lastActivity(b), lastActivity(a)); }
+            });
+            final java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm");
+            final List<Object[]> rows = new ArrayList<Object[]>();
+            for (File d : l) {
+                KitState ks = new KitState(d);
+                Map<String, String> st = ks.load();
+                String last = "";
+                for (Map.Entry<String, String> e : st.entrySet()) last = e.getKey() + ": " + e.getValue();
+                String sum = st.isEmpty() ? "mai eseguito" : ks.summary(0) + "   (ultimo: " + last + ")";
+                if (d.equals(kitDir)) sum = "[aperto]  " + sum;
+                rows.add(new Object[] {d.getName(), df.format(new java.util.Date(lastActivity(d))), sum});
+                jobDirs.add(d);
+            }
+            Runnable r = new Runnable() { public void run() {
+                int sel = jobsTable.getSelectedRow();
+                jobsModel.setRowCount(0);
+                for (Object[] o : rows) jobsModel.addRow(o);
+                if (sel >= 0 && sel < jobsModel.getRowCount()) jobsTable.setRowSelectionInterval(sel, sel);
+                else if (jobsModel.getRowCount() > 0) jobsTable.setRowSelectionInterval(0, 0);
+            }};
+            if (SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
+        }
+
+        static long lastActivity(File d) {
+            long m = d.lastModified();
+            for (String n : new String[] {"stato_passi.txt", "log_esecuzione.txt", "bg_state.txt"}) { File f = new File(d, n); if (f.isFile()) m = Math.max(m, f.lastModified()); }
+            return m;
+        }
+
+        void openSelectedJob(boolean followBgNow) {
+            int r = jobsTable.getSelectedRow();
+            if (r < 0 || r >= jobDirs.size()) { info("Seleziona un lavoro dall'elenco."); return; }
+            if (!loadKit(jobDirs.get(r))) return;
+            tabs.setSelectedIndex(3);
+            List<String> bgl = readBg();
+            boolean pending = false;
+            for (String v : new KitState(kitDir).load().values()) if (v.contains("background")) pending = true;
+            if (followBgNow && !bgl.isEmpty()) doFollow();
+            else if (pending && !bgl.isEmpty()) {
+                if (choose("In questo lavoro c'e' un export/import avviato in background sul server.\nVuoi riprendere a seguirne il log?", "Si', segui", "No, piu' tardi") == 0) doFollow();
+            }
+        }
+
+        /** Rimette negli stati della tabella quelli salvati su disco per il kit aperto. */
+        void restoreStatuses() {
+                Map<String, String> st = new KitState(kitDir).load();
+                List<String> bgl = readBg();
+                for (int i = 0; i < model.steps.size(); i++) {
+                    Steps.Step x = model.steps.get(i);
+                    String v = st.get(x.file);
+                    if (v == null) continue;
+                    if (v.startsWith("in corso") || v.contains("background")) {
+                        boolean inBg = false;
+                        for (String e : bgl) if (e.startsWith(x.file + ";")) inBg = true;
+                        v = inBg ? "in background sul server" : "interrotto (programma chiuso)";
+                    }
+                    model.status.set(i, v);
+                    if (v.startsWith("OK") || v.equals("IDENTICO")) model.on.set(i, false);
+                }
+            model.fireTableDataChanged();
+        }
+
+        /** Riapre un kit gia' generato: configurazione, passi e stato di ciascuno. */
+        boolean loadKit(File dir) {
+            try {
+                String text = Env.readText(new File(dir, "config.usato.env").toPath());
+                loadConfig(text);
+                Generator.Kit k = Generator.generate("config.env", text, dir.getName());
+                kit = k; kitDir = dir; prepared.clear(); stepErrors.clear();
+                model.set(Steps.forKit(k));
+                restoreStatuses();
+                model.fireTableDataChanged();
+                kitLabel.setText("<html>Lavoro aperto: <b>" + esc(dir.getName()) + "</b>  <small>(" + esc(dir.getAbsolutePath()) + ")</small></html>");
+                append("\nLavoro riaperto: " + dir.getName() + ". Stato dei passi ripristinato.\n");
+                refreshJobs(); refreshCred();
+                return true;
+            } catch (Exception e) {
+                info("Non riesco ad aprire il lavoro: " + e.getMessage());
+                return false;
+            }
+        }
+
+        // ---------------------------------------------------------------- impostazioni
+
+        static File defaultWorkDir() {
+            try {
+                File jar = new File(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+                File base = jar.isFile() ? jar.getParentFile() : jar;
+                File w = new File(base, "lavoro");
+                if (w.isDirectory() || w.mkdirs()) if (w.canWrite()) return w;
+            } catch (Exception ignored) {
+                // si usa la home
+            }
+            return new File(System.getProperty("user.home"), "DataPump_lavoro");
+        }
+
+        void loadSettings() {
+            props.clear();
+            File f = new File(workDir, "dpkit.properties");
+            if (f.isFile()) {
+                try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { props.load(new java.io.InputStreamReader(in, "UTF-8")); } catch (IOException ignored) { }
+            }
+            src.load(props, "src"); tgt.load(props, "tgt");
+        }
+
+        void saveSettings() {
+            srcForm.read(src); tgtForm.read(tgt);
+            src.save(props, "src"); tgt.save(props, "tgt");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(new File(workDir, "dpkit.properties"))) {
+                props.store(new java.io.OutputStreamWriter(out, "UTF-8"), "Oracle Data Pump Toolkit: connessioni (nessuna password)");
+            } catch (IOException ignored) {
+                // non bloccante
+            }
+        }
+
+        void chooseWorkDir() {
+            JFileChooser ch = new JFileChooser(workDir);
+            ch.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+            if (ch.showOpenDialog(root) == JFileChooser.APPROVE_OPTION) {
+                saveSettings();
+                workDir = ch.getSelectedFile();
+                workField.setText(workDir.getAbsolutePath());
+                loadSettings();
+                srcForm.write(src); tgtForm.write(tgt);
+                kit = null; kitDir = null; prepared.clear(); model.set(new ArrayList<Steps.Step>()); kitLabel.setText("Nessun kit generato.");
+                refreshEnvStatus();
+                show("Cartella di lavoro: " + workDir.getAbsolutePath() + "\n");
+            }
+        }
+
+        static void openFolder(File d) {
+            try { if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(d); } catch (Exception ignored) { }
+        }
+
+        // ---------------------------------------------------------------- console e dialoghi (Session.UI)
+
+        public void log(String s) { append(s); }
+
+        /** Console, log su file e (durante un export/import) copia per il riepilogo. */
+        void append(final String s) {
+            RunLog.append(logFile(), s);
+            if (capturing) synchronized (capture) { capture.append(s); }
+            show(s);
+        }
+
+        File logFile() {
+            File k = kitDir;
+            return k != null ? new File(k, "log_esecuzione.txt") : new File(workDir, "log_raccolta.txt");
+        }
+
+        void state(final String s) {
+            SwingUtilities.invokeLater(new Runnable() { public void run() { statusLbl.setText(s); } });
+        }
+
+        private final StringBuilder pendingOut = new StringBuilder();
+        private boolean flushScheduled;
+
+        /** Accoda il testo e aggiorna la console al massimo una volta ogni 80 ms (con output lunghi la finestra resta fluida). */
+        void show(final String s) {
+            boolean schedule;
+            synchronized (pendingOut) {
+                pendingOut.append(s);
+                schedule = !flushScheduled;
+                flushScheduled = true;
+            }
+            if (!schedule) return;
+            javax.swing.Timer t = new javax.swing.Timer(80, new java.awt.event.ActionListener() {
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                    String chunk;
+                    synchronized (pendingOut) { chunk = pendingOut.toString(); pendingOut.setLength(0); flushScheduled = false; }
+                    console.append(chunk);
+                    int len = console.getDocument().getLength();
+                    if (len > 300000) { try { console.getDocument().remove(0, len - 200000); } catch (Exception ignored) { } }
+                    console.setCaretPosition(console.getDocument().getLength());
+                }
+            });
+            t.setRepeats(false);
+            SwingUtilities.invokeLater(new Runnable() { public void run() { t.start(); } });
+        }
+
+        /** Esegue sul thread grafico e aspetta: se ci siamo gia' (click su un pulsante) esegue direttamente. */
+        static void onEdt(Runnable r) throws Exception {
+            if (SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeAndWait(r);
+        }
+
+        char[] pwFor(String side) { return side.equals("SRC") ? pwSrc : side.equals("TGT") ? pwTgt : null; }
+
+        public String ask(final String kind, final String line) {
+            if (kind.equals("password") && line.trim().equalsIgnoreCase("password:")) {
+                char[] known = pwFor(curSide);
+                if (known != null) { append("(password inviata)\n"); return new String(known); }
+            }
+            final String[] ans = new String[1];
+            try {
+                onEdt(new Runnable() {
+                    public void run() {
+                        if (kind.equals("password")) {
+                            JPasswordField pw = new JPasswordField(24);
+                            JPanel p = new JPanel(new BorderLayout(0, 6));
+                            p.add(new JLabel("<html>Il programma chiede:<br><b>" + esc(line.trim()) + "</b></html>"), BorderLayout.NORTH);
+                            p.add(pw, BorderLayout.CENTER);
+                            JOptionPane op = new JOptionPane(p, JOptionPane.QUESTION_MESSAGE, JOptionPane.OK_CANCEL_OPTION);
+                            javax.swing.JDialog d = op.createDialog(root, "Password");
+                            d.addWindowFocusListener(new java.awt.event.WindowAdapter() {
+                                public void windowGainedFocus(java.awt.event.WindowEvent e) { pw.requestFocusInWindow(); }
+                            });
+                            d.setVisible(true);
+                            Object v = op.getValue();
+                            ans[0] = (v instanceof Integer && (Integer) v == JOptionPane.OK_OPTION) ? new String(pw.getPassword()) : null;
+                            pw.setText("");
+                        } else if (kind.equals("datapump")) {
+                            String[] opz = {"STATUS", "EXIT_CLIENT", "Altro comando..."};
+                            int r = JOptionPane.showOptionDialog(root, "Agganciato al job Data Pump (" + line.trim() + ").\n\nSTATUS mostra l'avanzamento.\nEXIT_CLIENT esce: il job sul server continua.",
+                                "Job Data Pump", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, opz, opz[0]);
+                            if (r == 0) ans[0] = "STATUS";
+                            else if (r == 2) {
+                                String t = JOptionPane.showInputDialog(root, "Comando (es. PARALLEL=4, START_JOB, CONTINUE_CLIENT):");
+                                ans[0] = t == null || t.trim().isEmpty() ? "STATUS" : t.trim();
+                            } else ans[0] = "EXIT_CLIENT";
+                        } else {
+                            int r = JOptionPane.showConfirmDialog(root, "Il programma chiede:\n" + line.trim() + "\n\nRispondere di sì?", "Conferma", JOptionPane.YES_NO_OPTION);
+                            String l = line.toLowerCase();
+                            String yes = l.contains("[s/n]") ? "s" : l.contains("[y/n]") ? "y" : "yes";
+                            String no = l.contains("[s/n]") || l.contains("[y/n]") ? "n" : "no";
+                            ans[0] = r == JOptionPane.YES_OPTION ? yes : no;
+                        }
+                    }
+                });
+            } catch (Exception e) {
+                return null;
+            }
+            return ans[0];
+        }
+
+        void sendManual() {
+            String t = consoleIn.getText();
+            consoleIn.setText("");
+            if (!session.send(t)) append("(nessun programma in attesa di una risposta)\n");
+        }
+
+        static String esc(String s) { return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"); }
+
+        int choose(final String msg, final String... options) {
+            final int[] r = {-1};
+            try {
+                onEdt(new Runnable() {
+                    public void run() { r[0] = JOptionPane.showOptionDialog(root, msg, "Data Pump Toolkit", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]); }
+                });
+            } catch (Exception e) { return -1; }
+            return r[0];
+        }
+
+        /** Dialogo con testo scorrevole (errori, output): stesse scelte di choose(), ma si puo' leggere e scorrere tutto. */
+        int chooseText(final String title, final String head, final String body, final String... options) {
+            final int[] r = {-1};
+            try {
+                onEdt(new Runnable() { public void run() {
+                    JPanel p = new JPanel(new BorderLayout(0, 6));
+                    JLabel h = new JLabel("<html>" + esc(head).replace("\n", "<br>") + "</html>");
+                    p.add(h, BorderLayout.NORTH);
+                    JTextArea ta = new JTextArea(body, 16, 90);
+                    ta.setEditable(false);
+                    ta.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+                    ta.setCaretPosition(0);
+                    p.add(new JScrollPane(ta), BorderLayout.CENTER);
+                    r[0] = JOptionPane.showOptionDialog(root, p, title, JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+                }});
+            } catch (Exception e) { return -1; }
+            return r[0];
+        }
+
+        /** Testo degli errori di un passo: righe di errore in cima, poi la coda dell'output. */
+        static String errorText(String out) {
+            List<String> e = ErrorScan.errors(out);
+            StringBuilder b = new StringBuilder();
+            if (e.isEmpty()) b.append("(nessuna riga di errore riconosciuta: sotto l'ultima parte dell'output)\n");
+            else { b.append("RIGHE DI ERRORE (").append(e.size()).append("):\n"); for (String x : e) b.append("  ").append(x).append('\n'); }
+            b.append("\n---- ultime righe dell'output ----\n").append(ErrorScan.tail(out, 40)).append('\n');
+            return b.toString();
+        }
+
+        /** Mostra gli errori memorizzati per un passo (doppio clic sulla riga) o per tutti. */
+        void showErrors(int row) {
+            StringBuilder b = new StringBuilder();
+            if (row >= 0) {
+                String t = stepErrors.get(row);
+                if (t == null) { info("Nessun errore registrato per questo passo in questa sessione.\nIl log completo e' nel file " + logFile().getName() + " (pulsante Apri log)."); return; }
+                b.append(t);
+            } else {
+                List<Integer> ks = new ArrayList<Integer>(stepErrors.keySet());
+                java.util.Collections.sort(ks);
+                for (int k : ks) b.append("===== [").append(k + 1).append("] ").append(model.steps.get(k).file).append(" =====\n").append(stepErrors.get(k)).append('\n');
+                if (ks.isEmpty()) { info("Nessun errore registrato in questa sessione."); return; }
+            }
+            int c = chooseText("Errori", row >= 0 ? "Passo " + (row + 1) + ": " + model.steps.get(row).file : "Errori di tutti i passi (questa sessione)", b.toString(), "Chiudi", "Apri il log completo");
+            if (c == 1) { File l = logFile(); if (l.isFile()) openFolder(l); }
+        }
+
+        void info(String msg) { JOptionPane.showMessageDialog(root, msg, "Data Pump Toolkit", JOptionPane.INFORMATION_MESSAGE); }
+
+        void busy(final boolean b) {
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() {
+                    for (JButton x : actionButtons) x.setEnabled(!b);
+                    btnCancel.setEnabled(b);
+                    progress.setVisible(b);
+                    if (!b) { refreshEnvStatus(); statusLbl.setText(doneMsg != null ? doneMsg : "Pronto"); doneMsg = null; refreshJobs(); }
+                }
+            });
+        }
+
+        void async(final String what, final Runnable r) {
+            RunLog.header(logFile(), what);
+            state(what + "...");
+            busy(true);
+            session.reset();
+            pool.submit(new Runnable() {
+                public void run() {
+                    try { r.run(); } catch (Throwable t) { append("\nErrore: " + t + "\n"); } finally { busy(false); }
+                }
+            });
+        }
+
+        static JButton primary(JButton b) { b.setFont(b.getFont().deriveFont(Font.BOLD)); return b; }
+
+        JButton action(String text) {
+            JButton b = new JButton(text);
+            actionButtons.add(b);
+            return b;
+        }
+
+        // ---------------------------------------------------------------- scheda 1: raccogli
+
+        JComponent buildCollectTab() {
+            JPanel p = new JPanel(new BorderLayout(0, 8));
+            p.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+            p.add(new JLabel("<html>Dove si trovano i due database. <b>Raccogli</b> legge versione, charset, schemi e storage (sola lettura). "
+                + "Hai già i <b>valori_*.env</b>? Usa <b>Carica file</b>.</html>"), BorderLayout.NORTH);
+            JPanel grid = new JPanel(new GridLayout(1, 2, 10, 0));
+            grid.add(side(srcForm, srcStatus, true));
+            grid.add(side(tgtForm, tgtStatus, false));
+            p.add(grid, BorderLayout.CENTER);
+            JPanel bottom = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+            btnMerge.addActionListener(e -> doMerge());
+            actionButtons.add(btnMerge);
+            primary(btnMerge);
+            bottom.add(btnMerge);
+            p.add(bottom, BorderLayout.SOUTH);
+            return p;
+        }
+
+        JComponent side(final ConnForm f, JLabel status, final boolean isSrc) {
+            JPanel stack = new JPanel();
+            stack.setLayout(new javax.swing.BoxLayout(stack, javax.swing.BoxLayout.Y_AXIS));
+            f.panel.setAlignmentX(Component.LEFT_ALIGNMENT);
+            stack.add(f.panel);
+            JPanel b = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+            b.setAlignmentX(Component.LEFT_ALIGNMENT);
+            JButton test = action("Prova connessione"), go = action("Raccogli valori"), load = action("Carica file...");
+            test.addActionListener(e -> doCheck(f, isSrc));
+            go.addActionListener(e -> doCollect(f, isSrc));
+            load.addActionListener(e -> loadEnvFile(isSrc));
+            primary(go);
+            b.add(test); b.add(go); b.add(load);
+            stack.add(b);
+            status.setAlignmentX(Component.LEFT_ALIGNMENT);
+            status.setBorder(BorderFactory.createEmptyBorder(2, 8, 0, 0));
+            stack.add(status);
+            JPanel wrap = new JPanel(new BorderLayout());
+            wrap.add(stack, BorderLayout.NORTH);
+            return wrap;
+        }
+
+        void refreshEnvStatus() {
+            boolean a = new File(workDir, "valori_src.env").isFile(), b = new File(workDir, "valori_tgt.env").isFile();
+            srcStatus.setText(a ? "<html><font color='#2e7d32'>valori_src.env presente</font></html>" : "<html><font color='#757575'>valori_src.env non ancora raccolto</font></html>");
+            tgtStatus.setText(b ? "<html><font color='#2e7d32'>valori_tgt.env presente</font></html>" : "<html><font color='#757575'>valori_tgt.env non ancora raccolto</font></html>");
+            btnMerge.setEnabled(a && b);
+        }
+
+        void doCheck(ConnForm f, boolean isSrc) {
+            final Conn c = isSrc ? src : tgt;
+            f.read(c);
+            if (c.ssh && c.host.isEmpty()) { info("Inserisci host e utente SSH."); return; }
+            saveSettings();
+            final String nome = isSrc ? "sorgente" : "target";
+            async("Prova connessione " + nome, new Runnable() { public void run() {
+                append("\n== Prova connessione " + nome + " (" + c.descrizione() + ")\n");
+                append(session.check(c) ? "Connessione riuscita.\n" : "Connessione NON riuscita.\n");
+            }});
+        }
+
+        void doCollect(ConnForm f, boolean isSrc) {
+            final Conn c = isSrc ? src : tgt;
+            f.read(c);
+            if (!c.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME" + (c.ssh ? ", host e utente SSH." : ".")); return; }
+            saveSettings();
+            final String modo = isSrc ? "src" : "tgt";
+            async("Raccolta valori " + modo, new Runnable() { public void run() {
+                append("\n== Raccolta valori " + (isSrc ? "sorgente" : "target") + " (" + c.descrizione() + ")\n");
+                boolean ok = session.collect(c, modo, workDir);
+                append(ok ? "Fatto: valori_" + modo + ".env e report_" + modo + ".txt in " + workDir + "\n" : "Raccolta non riuscita: leggi i messaggi sopra.\n");
+            }});
+        }
+
+        void loadEnvFile(boolean isSrc) {
+            JFileChooser ch = new JFileChooser(workDir);
+            if (ch.showOpenDialog(root) != JFileChooser.APPROVE_OPTION) return;
+            File dest = new File(workDir, isSrc ? "valori_src.env" : "valori_tgt.env");
+            try {
+                if (!ch.getSelectedFile().getCanonicalFile().equals(dest.getCanonicalFile()))
+                    Files.copy(ch.getSelectedFile().toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                List<String> l = Env.lines(Env.readText(dest.toPath()));
+                String chiave = isSrc ? "SRC_SID" : "TGT_SID";
+                if (Env.get(l, chiave).isEmpty()) info("Il file non sembra un valori_" + (isSrc ? "src" : "tgt") + ".env (manca " + chiave + ").");
+            } catch (IOException e) {
+                info("Non riesco a leggere il file: " + e.getMessage());
+            }
+            refreshEnvStatus();
+        }
+
+        void doMerge() {
+            try {
+                Merger.Result r = Merger.merge(Env.lines(Env.readText(new File(workDir, "valori_src.env").toPath())),
+                                               Env.lines(Env.readText(new File(workDir, "valori_tgt.env").toPath())));
+                // se il target e' raggiunto via SSH, il suo host e' un buon valore per TGT_HOST
+                loadConfig(r.config);
+                tgtForm.read(tgt);
+                JTextField th = (JTextField) fields.get("TGT_HOST");
+                if (tgt.ssh && !tgt.host.isEmpty() && (th.getText().trim().isEmpty() || th.getText().trim().equals("10.0.2.15")))
+                    th.setText(tgt.host);
+                srcForm.read(src);
+                List<String> shown = new ArrayList<String>(r.notes);
+                if (getField("SRC_TNS").isEmpty() && !r.srcBest.isEmpty()) {
+                    String h = src.ssh && !src.host.isEmpty() ? src.host : r.srcHostName;
+                    setField("SRC_TNS", h + ":" + r.srcPort + "/" + r.srcBest);
+                    shown.add("OK: connessione al sorgente proposta dai servizi attivi: controllala.");
+                }
+                if (getField("TGT_TNS").isEmpty() && !r.tgtBest.isEmpty()) {
+                    String h = tgt.ssh && !tgt.host.isEmpty() ? tgt.host : r.tgtHostName;
+                    setField("TGT_TNS", h + ":" + r.tgtPort + "/" + r.tgtBest);
+                    shown.add("OK: connessione al target proposta dai servizi attivi: controllala.");
+                }
+                showNotes(shown);
+                tabs.setSelectedIndex(2);
+            } catch (IOException e) {
+                info("Errore di lettura: " + e.getMessage());
+            }
+        }
+
+        // ---------------------------------------------------------------- scheda 2: configura
+
+        /** Pannello a griglia che non viene mai compresso sotto la sua altezza naturale. */
+        class FitPanel extends JPanel {
+            FitPanel() { super(new GridBagLayout()); }
+            @Override public Dimension getMinimumSize() { return getPreferredSize(); }
+            @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
+        }
+
+        JComponent buildConfigTab() {
+            JPanel p = new JPanel(new BorderLayout(8, 8));
+            p.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+            JPanel basic = new FitPanel(), adv = new FitPanel();
+            for (int i = 0; i < SECTIONS.length; i++) addSection(i == SECTIONS.length - 1 ? adv : basic, SECTIONS[i]);
+            advPanel = adv;
+            adv.setVisible(false);
+            chkAdv.addActionListener(e -> { adv.setVisible(chkAdv.isSelected()); adv.getParent().invalidate(); adv.getParent().revalidate(); });
+            JPanel form = new JPanel();
+            form.setLayout(new javax.swing.BoxLayout(form, javax.swing.BoxLayout.Y_AXIS));
+            basic.setAlignmentX(Component.LEFT_ALIGNMENT);
+            chkAdv.setAlignmentX(Component.LEFT_ALIGNMENT);
+            adv.setAlignmentX(Component.LEFT_ALIGNMENT);
+            chkAdv.setBorder(BorderFactory.createEmptyBorder(10, 4, 4, 0));
+            form.add(basic); form.add(chkAdv); form.add(adv);
+            JPanel formWrap = new JPanel(new BorderLayout());
+            formWrap.add(form, BorderLayout.NORTH);
+            JScrollPane fs = new JScrollPane(formWrap);
+            fs.setBorder(null);
+            fs.getVerticalScrollBar().setUnitIncrement(16);
+            fs.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+
+            notes.setEditable(false);
+            JScrollPane ns = new JScrollPane(notes);
+            ns.setBorder(BorderFactory.createTitledBorder("Avvisi dal confronto sorgente/target"));
+            ns.setPreferredSize(new Dimension(340, 200));
+
+            JSplitPane sp = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, fs, ns);
+            sp.setResizeWeight(0.7);
+            sp.setBorder(null);
+            p.add(sp, BorderLayout.CENTER);
+
+            JPanel b = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+            JButton load = action("Carica config.env...");
+            load.addActionListener(e -> {
+                JFileChooser ch = new JFileChooser(workDir);
+                if (ch.showOpenDialog(root) == JFileChooser.APPROVE_OPTION) {
+                    try { loadConfig(Env.readText(ch.getSelectedFile().toPath())); } catch (IOException ex) { info("Errore: " + ex.getMessage()); }
+                }
+            });
+            JButton gen = action("Genera kit  →");
+            primary(gen);
+            gen.addActionListener(e -> doGenerate());
+            b.add(load); b.add(gen);
+            p.add(b, BorderLayout.SOUTH);
+            return p;
+        }
+
+        /** Una sezione del modulo: titolo, campi e suggerimento sotto ogni campo. */
+        void addSection(JPanel form, Object[] sec) {
+            GridBagConstraints c = new GridBagConstraints();
+            c.anchor = GridBagConstraints.WEST; c.fill = GridBagConstraints.HORIZONTAL;
+            Object start = form.getClientProperty("nextRow");
+            int y = start == null ? 0 : (Integer) start;
+            c.gridx = 0; c.gridy = y++; c.gridwidth = 2; c.weightx = 1; c.insets = new Insets(10, 4, 2, 4);
+            JLabel h = new JLabel((String) sec[0]);
+            h.setFont(h.getFont().deriveFont(Font.BOLD));
+            form.add(h, c);
+            c.gridwidth = 1;
+            for (Def d : (Def[]) sec[1]) {
+                JComponent comp;
+                if (d.options.length > 0) comp = new JComboBox<String>(d.options);
+                else comp = new JTextField(28);
+                comp.setToolTipText(d.hint.isEmpty() ? null : d.hint);
+                fields.put(d.key, comp);
+                c.gridx = 0; c.gridy = y; c.weightx = 0; c.insets = new Insets(2, 4, 0, 8);
+                form.add(new JLabel(d.label), c);
+                c.gridx = 1; c.weightx = 1; form.add(comp, c);
+                y++;
+                if (!d.hint.isEmpty()) {
+                    JLabel hint = new JLabel(d.hint);
+                    hint.setForeground(new Color(0x75, 0x75, 0x75));
+                    hint.setFont(hint.getFont().deriveFont(Font.PLAIN, 11f));
+                    c.gridx = 1; c.gridy = y; c.weightx = 1; c.insets = new Insets(0, 6, 2, 4);
+                    form.add(hint, c);
+                    y++;
+                }
+            }
+            form.putClientProperty("nextRow", y);
+        }
+
+        String getField(String key) {
+            JComponent c = fields.get(key);
+            if (c instanceof JTextField) return ((JTextField) c).getText().trim();
+            Object o = ((JComboBox<?>) c).getSelectedItem();
+            return o == null ? "" : o.toString();
+        }
+
+        void setField(String key, String v) {
+            JComponent c = fields.get(key);
+            if (c instanceof JTextField) ((JTextField) c).setText(v);
+            else ((JComboBox<?>) c).setSelectedItem(v);
+        }
+
+        void loadConfig(String text) {
+            Map<String, String> m = Env.parseConfig(text);
+            hidden.clear();
+            for (Map.Entry<String, String> e : m.entrySet()) if (!fields.containsKey(e.getKey())) hidden.put(e.getKey(), e.getValue());
+            for (Object[] sec : SECTIONS) for (Def d : (Def[]) sec[1]) {
+                String v = m.get(d.key);
+                setField(d.key, (v == null || v.isEmpty()) ? d.dflt : v);
+            }
+            boolean nonDefault = false;
+            Object[] advSec = SECTIONS[SECTIONS.length - 1];
+            for (Def d : (Def[]) advSec[1]) if (!getField(d.key).equals(d.dflt)) nonDefault = true;
+            if (nonDefault && advPanel != null) { chkAdv.setSelected(true); advPanel.setVisible(true); }
+        }
+
+        String configText() {
+            StringBuilder b = new StringBuilder("# config.env generato da Oracle Data Pump Toolkit\n");
+            for (Map.Entry<String, String> e : hidden.entrySet()) b.append(e.getKey()).append("=\"").append(e.getValue()).append("\"\n");
+            for (String k : fields.keySet()) { String v = getField(k); if (!v.isEmpty()) b.append(k).append("=\"").append(v).append("\"\n"); }
+            return b.toString();
+        }
+
+        void showNotes(List<String> n) {
+            javax.swing.text.StyledDocument d = notes.getStyledDocument();
+            try {
+                d.remove(0, d.getLength());
+                for (String line : n) {
+                    javax.swing.text.SimpleAttributeSet a = new javax.swing.text.SimpleAttributeSet();
+                    Color col = line.startsWith("ATTENZIONE") ? new Color(0xc6, 0x28, 0x28) : line.startsWith("Nota") ? new Color(0xb2, 0x6a, 0x00)
+                        : line.startsWith("OK") ? new Color(0x2e, 0x7d, 0x32) : Color.DARK_GRAY;
+                    javax.swing.text.StyleConstants.setForeground(a, col);
+                    d.insertString(d.getLength(), line + "\n\n", a);
+                }
+            } catch (javax.swing.text.BadLocationException ignored) {
+                // non puo' succedere: si scrive sempre in coda
+            }
+            notes.setCaretPosition(0);
+        }
+
+        void doGenerate() { doGenerate(true); }
+
+        void doGenerate(boolean switchTab) {
+            String text = configText();
+            try {
+                Generator.Kit k = Generator.generate("config.env", text, "");
+                Env.writeText(new File(workDir, "config.env").toPath(), text);
+                kitDir = Generator.write(k, workDir.toPath()).toFile();
+                kit = k;
+                for (String w : k.warnings) append(w + "\n");
+                model.set(Steps.forKit(k));
+                prepared.clear(); stepErrors.clear();
+                restoreStatuses();
+                kitLabel.setText("<html>Lavoro: <b>" + esc(kitDir.getName()) + "</b>  <small>(" + esc(kitDir.getAbsolutePath()) + ")</small></html>");
+                new KitState(kitDir).load();
+                append("\nKit generato in " + kitDir + " (" + k.files.size() + " file). Il log delle esecuzioni e' in " + logFile().getName() + ".\n");
+                saveSettings();
+                if (switchTab) tabs.setSelectedIndex(3);
+                refreshJobs();
+            } catch (IllegalArgumentException e) {
+                JOptionPane.showMessageDialog(root, e.getMessage(), "Mancano dei valori", JOptionPane.WARNING_MESSAGE);
+            } catch (IOException e) {
+                info("Errore di scrittura: " + e.getMessage());
+            }
+        }
+
+        // ---------------------------------------------------------------- scheda 3: esegui
+
+        JComponent buildRunTab() {
+            JPanel p = new JPanel(new BorderLayout(0, 8));
+            p.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+            JPanel n = new JPanel(new BorderLayout());
+            n.add(new JLabel("<html>Spunta i passi e premi <b>Esegui selezionati</b>. Lo stato di ogni passo viene salvato: puoi chiudere il programma e riprendere dalla scheda <b>Lavori</b>. "
+                + "Se un passo fallisce, <b>doppio clic sulla riga</b> mostra gli errori.</html>"), BorderLayout.NORTH);
+            n.add(kitLabel, BorderLayout.SOUTH);
+            p.add(n, BorderLayout.NORTH);
+
+            table.setRowHeight(26);
+            table.setShowGrid(false);
+            table.setIntercellSpacing(new Dimension(0, 0));
+            table.getColumnModel().getColumn(0).setMaxWidth(36);
+            table.getColumnModel().getColumn(1).setMaxWidth(36);
+            table.getColumnModel().getColumn(2).setPreferredWidth(90);
+            table.getColumnModel().getColumn(3).setPreferredWidth(180);
+            table.getColumnModel().getColumn(4).setPreferredWidth(400);
+            table.getColumnModel().getColumn(5).setPreferredWidth(150);
+            table.getColumnModel().getColumn(2).setCellRenderer(new DefaultTableCellRenderer() {
+                public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean f, int r, int c) {
+                    Component x = super.getTableCellRendererComponent(t, v, sel, f, r, c);
+                    String d = v == null ? "" : v.toString();
+                    if (!sel) x.setForeground(d.equals("SORGENTE") ? new Color(0x1f, 0x5f, 0xa8) : d.equals("TARGET") ? new Color(0x8a, 0x4b, 0x00) : Color.GRAY);
+                    return x;
+                }
+            });
+            table.getColumnModel().getColumn(5).setCellRenderer(new DefaultTableCellRenderer() {
+                public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean f, int r, int c) {
+                    Component x = super.getTableCellRendererComponent(t, v, sel, f, r, c);
+                    String st = v == null ? "" : v.toString();
+                    Color col = Color.DARK_GRAY;
+                    if (st.equals("OK") || st.equals("IDENTICO")) col = new Color(0x2e, 0x7d, 0x32);
+                    else if (st.startsWith("OK,") || st.startsWith("CON ")) col = new Color(0xb2, 0x6a, 0x00);
+                    else if (st.startsWith("ERRORE") || st.startsWith("DIFFERENZE")) col = new Color(0xc6, 0x28, 0x28);
+                    else if (st.startsWith("in corso")) col = new Color(0x1f, 0x5f, 0xa8);
+                    if (!sel) x.setForeground(col);
+                    x.setFont(x.getFont().deriveFont(st.isEmpty() ? Font.PLAIN : Font.BOLD));
+                    return x;
+                }
+            });
+            table.addMouseListener(new java.awt.event.MouseAdapter() {
+                public void mouseClicked(java.awt.event.MouseEvent e) { if (e.getClickCount() == 2 && table.getSelectedRow() >= 0) showErrors(table.getSelectedRow()); }
+            });
+            table.setToolTipText("Doppio clic su un passo con errori per leggerne i dettagli");
+            p.add(new JScrollPane(table), BorderLayout.CENTER);
+
+            JPanel b = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            JButton run = action("Esegui selezionati");
+            primary(run);
+            run.addActionListener(e -> runSelected(false));
+            JButton dry = action("Anteprima comandi");
+            dry.addActionListener(e -> runSelected(true));
+            JButton all = new JButton("Tutti"), none = new JButton("Nessuno"), folder = new JButton("Apri cartella del kit");
+            all.addActionListener(e -> { for (int i = 0; i < model.on.size(); i++) model.on.set(i, true); model.fireTableDataChanged(); });
+            none.addActionListener(e -> { for (int i = 0; i < model.on.size(); i++) model.on.set(i, false); model.fireTableDataChanged(); });
+            folder.addActionListener(e -> { if (kitDir != null) openFolder(kitDir); });
+            JButton jobsBtn = action("Stato job"), attachBtn = action("Riaggancia");
+            jobsBtn.setToolTipText("Mostra i job Data Pump presenti e il loro avanzamento (sola lettura)");
+            attachBtn.setToolTipText("Si riaggancia a un job che gira sul server (dopo una disconnessione)");
+            jobsBtn.addActionListener(e -> doJobs());
+            attachBtn.addActionListener(e -> doAttach());
+            JButton credBtn = new JButton("Utenti e password..."), followBtn = action("Segui background"), errBtn = new JButton("Errori");
+            credBtn.setToolTipText("Imposta utente e password Data Pump di sorgente e target una volta sola: restano in memoria");
+            followBtn.setToolTipText("Riprende a seguire un export/import lanciato in background sul server");
+            errBtn.setToolTipText("Mostra gli errori di tutti i passi falliti in questa sessione");
+            chkBg.setToolTipText("Il job parte staccato dal terminale: puoi chiudere la finestra o perdere la connessione. Serve la password nelle Credenziali.");
+            credBtn.addActionListener(e -> credentialsDialog(true, true));
+            followBtn.addActionListener(e -> doFollow());
+            errBtn.addActionListener(e -> showErrors(-1));
+            refreshCred();
+            JPanel b2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            b.add(run); b.add(dry); b.add(credBtn); b.add(credLbl);
+            JPanel opts = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            opts.add(chkConfirm); opts.add(chkBg);
+            b2.add(all); b2.add(none); b2.add(folder); b2.add(errBtn);
+            JPanel jb = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            jb.setBorder(BorderFactory.createTitledBorder("Job Data Pump sul server"));
+            jb.add(jobsBtn); jb.add(attachBtn); jb.add(followBtn);
+            JPanel bars = new JPanel(new BorderLayout(0, 2));
+            JPanel top3 = new JPanel(new GridLayout(3, 1, 0, 2));
+            top3.add(b); top3.add(opts); top3.add(b2);
+            bars.add(top3, BorderLayout.NORTH); bars.add(jb, BorderLayout.CENTER);
+            p.add(bars, BorderLayout.SOUTH);
+            return p;
+        }
+
+        String sideLabel(String side) { Conn c = side.equals("SRC") ? src : tgt; return (side.equals("SRC") ? "SORGENTE " : "TARGET ") + "(" + c.descrizione() + ", SID " + c.sid + ")"; }
+
+        void runSelected(final boolean dry) {
+            if (kit == null) { info("Genera prima il kit (scheda 2)."); return; }
+            srcForm.read(src); tgtForm.read(tgt); saveSettings();
+            final List<Integer> rows = new ArrayList<Integer>();
+            for (int i = 0; i < model.steps.size(); i++) if (model.on.get(i)) rows.add(i);
+            if (rows.isEmpty()) { info("Nessun passo selezionato."); return; }
+            boolean needSrc = false, needTgt = false;
+            for (int i : rows) { String s = model.steps.get(i).side; if (s.equals("SRC")) needSrc = true; if (s.equals("TGT")) needTgt = true; }
+            if (needSrc && !src.pronto()) { info("Sorgente: compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
+            if (needTgt && !tgt.pronto()) { info("Target: compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
+            final boolean confirm = chkConfirm.isSelected();
+            if (!dry) {
+                boolean askSrc = false, askTgt = false;
+                for (int i : rows) {
+                    String f = model.steps.get(i).file;
+                    if (f.matches("(20_export|25_export_extra)\\.sh") && pwSrc == null) askSrc = true;
+                    if (f.matches("(50_import|55_import_extra)\\.sh") && pwTgt == null) askTgt = true;
+                }
+                if (askSrc || askTgt) credentialsDialog(true, true);
+            }
+            final Conn cs = copy(src), ct = copy(tgt);
+            for (int i : rows) model.setStatus(i, "");
+            async(dry ? "Anteprima" : "Esecuzione", new Runnable() { public void run() {
+                append("\n==== " + (dry ? "Anteprima" : "Esecuzione") + " di " + rows.size() + " passi\n");
+                for (int i : rows) {
+                    if (session.isCancelled()) break;
+                    Steps.Step st = model.steps.get(i);
+                    final int row = i;
+                    Conn c = st.side.equals("SRC") ? cs : ct;
+                    if (st.isCompare()) {
+                        if (dry) { append("[" + (i + 1) + "] confronto: scarica i risultati dai server e li confronta qui\n"); continue; }
+                        if (confirm) {
+                            int ch = choose("Passo " + (i + 1) + ": " + st.desc + "\n\nScarico i risultati dai due server e li confronto qui.", "Esegui", "Salta", "Interrompi");
+                            if (ch != 0) { if (ch == 1) { setStatus(row, "saltato"); continue; } break; }
+                        }
+                        setStatus(row, "in corso...");
+                        String r = st.file.equals("@conta") ? compareConta(cs, ct) : compareDeep(cs, ct);
+                        setStatus(row, r);
+                        continue;
+                    }
+                    if (dry) {
+                        append("[" + (i + 1) + "] " + sideLabel(st.side) + "\n    " + String.join(" ", Session.stepCommand(c, st.side, kitDir, kit.dir, st.file)) + "\n");
+                        continue;
+                    }
+                    if (confirm) {
+                        int ch = choose("Passo " + (i + 1) + " di " + model.steps.size() + ": " + st.file + "\n" + st.desc + "\n\nDove: " + sideLabel(st.side)
+                            + (st.interactive ? "\nChiederà una password o una conferma." : ""), "Esegui", "Salta", "Interrompi");
+                        if (ch != 0) { if (ch == 1) { setStatus(row, "saltato"); continue; } break; }
+                    }
+                    if (!ensurePrepared(c, st.side)) { setStatus(row, "ERRORE copia kit"); break; }
+                    setStatus(row, "in corso...");
+                    state("Passo " + (i + 1) + " di " + model.steps.size() + ": " + st.file);
+                    append("\n---- [" + (i + 1) + "] " + st.file + " su " + sideLabel(st.side) + "\n");
+                    boolean jobs = st.file.matches("(20_export|25_export_extra|50_import|55_import_extra)\\.sh");
+                    boolean dp = jobs || st.file.matches("(36_tgt_ddl|56_tgt_grant_ruoli)\\.sh");
+                    curSide = st.side;
+                    if (jobs) {
+                        int pc = preCheckJobs(c, st.side);
+                        if (pc == 1) { setStatus(row, "saltato"); continue; }
+                        if (pc == 2) { setStatus(row, "annullato"); break; }
+                    }
+                    boolean bg = chkBg.isSelected() && st.file.matches("(20_export|25_export_extra|50_import)\\.sh") && pwFor(st.side) != null;
+                    if (!bg && chkBg.isSelected() && st.file.matches("(20_export|25_export_extra|50_import)\\.sh"))
+                        append("(per il background serve la password nelle Credenziali: eseguo il passo in primo piano)\n");
+                    int rc = 0;
+                    String out = "";
+                    if (bg) {
+                        setStatus(row, "in background...");
+                        Object[] r = runBackground(c, st);
+                        rc = (Integer) r[0];
+                        out = (String) r[1];
+                        if (rc == -9) { setStatus(row, "in background sul server"); append("\nSmesso di seguire: il job continua sul server (Segui background per riprendere).\n"); break; }
+                        if (rc == -8) bg = false;
+                    }
+                    if (!bg) {
+                        synchronized (capture) { capture.setLength(0); }
+                        capturing = true;
+                        char[] known = pwFor(st.side);
+                        if (known != null && st.file.matches("(20_export|25_export_extra|50_import)\\.sh")) {
+                            append("(password gia' impostata: nessun prompt)\n");
+                            rc = session.run(Session.pwCommand(c, st.side, kitDir, kit.dir, st.file), kitDir, new String(known));
+                        } else {
+                            rc = session.runStep(c, st.side, kitDir, kit.dir, st.file);
+                        }
+                        capturing = false;
+                        if (session.isCancelled()) { setStatus(row, "annullato"); break; }
+                        synchronized (capture) { out = capture.toString(); }
+                    }
+                    String stText = rc == 0 ? "OK" : "ERRORE " + rc;
+                    if (dp) stText = dpStatus(rc, out, stText);
+                    setStatus(row, stText);
+                    boolean warn = rc == 0 && (stText.startsWith("OK,") || stText.startsWith("CON "));
+                    if (rc != 0 || warn) stepErrors.put(row, errorText(out)); else stepErrors.remove(row);
+                    if (rc != 0) {
+                        append("\n[il passo e' terminato con codice " + rc + "]\n");
+                        int ch = chooseText("Passo con errori", "Il passo " + st.file + " e' terminato con errore (codice " + rc + "): " + stText
+                            + ".\nQui sotto trovi gli errori; il log completo e' nella console e nel file " + logFile().getName() + ".",
+                            stepErrors.get(row), "Continua comunque", "Interrompi", "Apri il log");
+                        if (ch == 2) { File l = logFile(); if (l.isFile()) openFolder(l); ch = choose("Continuare con i passi successivi?", "Continua", "Interrompi") == 0 ? 0 : 1; }
+                        if (ch != 0) break;
+                    }
+                }
+                int nOk = 0, nErr = 0;
+                Map<String, String> saved = new KitState(kitDir).load();
+                for (int i : rows) { String v = saved.get(model.steps.get(i).file); if (v == null) continue; if (v.startsWith("ERRORE") || v.startsWith("DIFFERENZE")) nErr++; else if (v.startsWith("OK") || v.equals("IDENTICO")) nOk++; }
+                append("\n==== fine: " + nOk + " passi OK" + (nErr > 0 ? ", " + nErr + " CON ERRORI (doppio clic sulla riga del passo, o pulsante Errori, per leggerli)" : "") + "\n");
+                doneMsg = nErr > 0 ? "Finito con " + nErr + " passi in errore: doppio clic sulla riga per i dettagli" : "Finito";
+            }});
+        }
+
+        void credentialsDialog(final boolean needSrc, final boolean needTgt) {
+            try {
+                onEdt(new Runnable() { public void run() {
+                    JTextField ua = new JTextField(getField("DB_USER").isEmpty() ? "system" : getField("DB_USER"), 18);
+                    String tu = getField("TGT_DB_USER");
+                    JTextField ub = new JTextField(tu.isEmpty() ? ua.getText() : tu, 18);
+                    JPasswordField a = new JPasswordField(18), b = new JPasswordField(18);
+                    if (pwSrc != null) a.setText(new String(pwSrc));
+                    if (pwTgt != null) b.setText(new String(pwTgt));
+                    JPanel p = new JPanel(new GridBagLayout());
+                    GridBagConstraints c = new GridBagConstraints();
+                    c.anchor = GridBagConstraints.WEST; c.insets = new Insets(3, 4, 3, 4);
+                    c.gridy = 0; c.gridx = 1; p.add(new JLabel("Utente"), c); c.gridx = 2; p.add(new JLabel("Password"), c);
+                    c.gridy = 1; c.gridx = 0; p.add(new JLabel("<html><b>Sorgente</b> (export)</html>"), c); c.gridx = 1; p.add(ua, c); c.gridx = 2; p.add(a, c);
+                    c.gridy = 2; c.gridx = 0; p.add(new JLabel("<html><b>Target</b> (import)</html>"), c); c.gridx = 1; p.add(ub, c); c.gridx = 2; p.add(b, c);
+                    c.gridy = 3; c.gridx = 0; c.gridwidth = 3; c.insets = new Insets(10, 4, 2, 4);
+                    p.add(new JLabel("<html><small>Le password restano solo in memoria fino alla chiusura del programma e non finiscono mai nei log.<br>"
+                        + "Con la password impostata qui, export e import partono senza chiederla.<br>"
+                        + "Se cambi un utente, il kit viene rigenerato (gli stati dei passi restano).</small></html>"), c);
+                    int r = JOptionPane.showConfirmDialog(root, p, "Credenziali Data Pump", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+                    if (r == JOptionPane.OK_OPTION) {
+                        wipe(pwSrc); pwSrc = a.getPassword().length == 0 ? null : a.getPassword();
+                        wipe(pwTgt); pwTgt = b.getPassword().length == 0 ? null : b.getPassword();
+                        String nu = ua.getText().trim().isEmpty() ? "system" : ua.getText().trim();
+                        String nt = ub.getText().trim().equals(nu) ? "" : ub.getText().trim();
+                        boolean changed = !nu.equals(getField("DB_USER").isEmpty() ? "system" : getField("DB_USER")) || !nt.equals(getField("TGT_DB_USER"));
+                        setField("DB_USER", nu); setField("TGT_DB_USER", nt);
+                        if (changed && kit != null) { doGenerate(false); append("Utenti Data Pump aggiornati: kit rigenerato, verra' ricopiato sui server.\n"); }
+                    }
+                    a.setText(""); b.setText("");
+                    refreshCred();
+                }});
+            } catch (Exception ignored) { }
+        }
+
+        void refreshCred() {
+            final String t = "Credenziali: sorgente " + (pwSrc != null ? "\u2713" : "\u2013") + "   target " + (pwTgt != null ? "\u2713" : "\u2013")
+                + "   (utente " + (getField("DB_USER").isEmpty() ? "system" : getField("DB_USER"))
+                + (getField("TGT_DB_USER").isEmpty() ? "" : " / " + getField("TGT_DB_USER")) + ")";
+            SwingUtilities.invokeLater(new Runnable() { public void run() { credLbl.setText(t); } });
+        }
+
+        static void wipe(char[] c) { if (c != null) java.util.Arrays.fill(c, ' '); }
+
+        File bgState() { return new File(kitDir, "bg_state.txt"); }
+
+        void rememberBg(String step, String side) {
+            List<String> l = readBg();
+            String e = step + ";" + side;
+            if (l.contains(e)) return;
+            l.add(e);
+            try { Env.writeText(bgState().toPath(), String.join("\n", l) + "\n"); } catch (java.io.IOException ignored) { }
+        }
+
+        List<String> readBg() {
+            List<String> l = new ArrayList<String>();
+            if (kitDir != null && bgState().isFile()) try { for (String x : Env.lines(Env.readText(bgState().toPath()))) if (x.contains(";")) l.add(x.trim()); } catch (java.io.IOException ignored) { }
+            return l;
+        }
+
+        /** Riepilogo Data Pump dell'output di un passo: scrive il resoconto in console e restituisce il testo di stato. */
+        String dpStatus(int rc, String out, String fallback) {
+            ImportSummary sm = ImportSummary.parse(out);
+            String stText = fallback;
+            if (sm.jobFound || sm.hasCodes()) {
+                append(sm.report());
+                String t = sm.status();
+                if (!t.isEmpty()) stText = rc == 0 ? t : t + " (codice " + rc + ")";
+            }
+            return stText;
+        }
+
+        /** Lancia un export/import staccato dal terminale e ne segue il log. Restituisce {codice, output}; codice -9 = ho smesso di seguire. */
+        Object[] runBackground(Conn c, Steps.Step st) {
+            char[] pw = pwFor(st.side);
+            append("Avvio in background sul server: " + st.file + ". Puoi chiudere la finestra: il job resta in esecuzione (poi: Segui background).\n");
+            int[] rc = new int[1];
+            String out = session.capture(Session.bgCommand(c, st.side, kitDir, kit.dir, st.file), kitDir, new String(pw), rc);
+            if (out.contains("GIA_IN_CORSO")) append("Questo passo e' gia' in corso sul server: mi riaggancio al suo log.\n");
+            else if (rc[0] != 0 || !out.contains("AVVIATO")) { append(out + "\nLancio in background non riuscito (codice " + rc[0] + ").\n"); return new Object[] {rc[0] == 0 ? 1 : rc[0], out}; }
+            else append(out);
+            rememberBg(st.file, st.side);
+            return followBg(c, st);
+        }
+
+        /** Segue il log di un passo in background finche' non finisce (o finche' non premi Annulla). */
+        Object[] followBg(Conn c, Steps.Step st) {
+            long off = 0;
+            StringBuilder all = new StringBuilder();
+            int fails = 0;
+            append("Seguo il log ogni " + pollSeconds + " s. Annulla = smetto di seguire, il job continua sul server.\n");
+            while (true) {
+                int[] rc = new int[1];
+                String out = session.capture(Session.pollCommand(c, kitDir, kit.dir, st.file, off), kitDir, null, rc);
+                if (session.isCancelled()) return new Object[] {-9, all.toString()};
+                int k = out.lastIndexOf("DPKIT_BG;");
+                if (k < 0) {
+                    if (fails++ % 5 == 0) append("(server non raggiungibile, riprovo: il job non e' toccato)\n");
+                } else {
+                    fails = 0;
+                    String text = out.substring(0, k);
+                    if (text.endsWith("\n")) text = text.substring(0, text.length() - 1);
+                    String[] m = out.substring(k).trim().split(";");
+                    if (m.length < 3) { append("Risposta inattesa dal server.\n"); return new Object[] {1, all.toString()}; }
+                    text = text.replace("DPKIT_READY\n", "");
+                    if (!text.isEmpty()) { all.append(text); append(text); }
+                    try { off = Long.parseLong(m[2].trim()); } catch (NumberFormatException e) { /* resta l'offset precedente */ }
+                    String stt = m[1].trim();
+                    if (stt.equals("nokit")) { append("Cartella del kit non trovata sul server.\n"); return new Object[] {1, all.toString()}; }
+                    if (!stt.equals("run")) {
+                        int code; try { code = Integer.parseInt(stt); } catch (NumberFormatException e) { code = 1; }
+                        append("\n[il job in background e' terminato con codice " + code + "]\n");
+                        return new Object[] {code, all.toString()};
+                    }
+                }
+                for (int i = 0; i < pollSeconds * 2 && !session.isCancelled(); i++) {
+                    try { Thread.sleep(500); } catch (InterruptedException e) { return new Object[] {-9, all.toString()}; }
+                }
+                if (session.isCancelled()) return new Object[] {-9, all.toString()};
+            }
+        }
+
+        void doFollow() {
+            if (kit == null) { info("Genera prima il kit (scheda 2)."); return; }
+            final List<String> ent = readBg();
+            if (ent.isEmpty()) { info("Nessun passo e' stato avviato in background da questo kit."); return; }
+            srcForm.read(src); tgtForm.read(tgt); saveSettings();
+            String pick = ent.get(ent.size() - 1);
+            if (ent.size() > 1) {
+                Object v = JOptionPane.showInputDialog(root, "Quale passo?", "Segui background", JOptionPane.QUESTION_MESSAGE, null, ent.toArray(), pick);
+                if (v == null) return;
+                pick = (String) v;
+            }
+            final String[] pe = pick.split(";");
+            final Conn c = copy(pe[1].equals("SRC") ? src : tgt);
+            if (!c.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
+            int ri = -1;
+            for (int i = 0; i < model.steps.size(); i++) if (model.steps.get(i).file.equals(pe[0])) ri = i;
+            final int row = ri;
+            final Steps.Step st = ri >= 0 ? model.steps.get(ri) : null;
+            if (st == null) { info("Il passo " + pe[0] + " non e' piu' nel kit."); return; }
+            async("Segui background", new Runnable() { public void run() {
+                append("\n==== Seguo " + st.file + " su " + sideLabel(st.side) + "\n");
+                setStatus(row, "in background...");
+                Object[] r = followBg(c, st);
+                int rc = (Integer) r[0];
+                if (rc == -9) { setStatus(row, "in background sul server"); append("\nSmesso di seguire: il job continua sul server.\n"); return; }
+                setStatus(row, dpStatus(rc, (String) r[1], rc == 0 ? "OK" : "ERRORE " + rc));
+            }});
+        }
+
+        /** Esegue _jobs.sql sul lato indicato e ne restituisce l'elenco dei job; null se non e' riuscito. */
+        JobsInfo queryJobs(Conn c, String side) {
+            if (!ensurePrepared(c, side)) return null;
+            synchronized (capture) { capture.setLength(0); }
+            capturing = true;
+            int rc = session.runStep(c, side, kitDir, kit.dir, "_jobs.sql");
+            capturing = false;
+            String out;
+            synchronized (capture) { out = capture.toString(); }
+            JobsInfo ji = JobsInfo.parse(out);
+            return rc == 0 && ji.complete ? ji : null;
+        }
+
+        /** Prima di un export/import: c'e' gia' un job in corso? 0 = continua, 1 = salta il passo, 2 = interrompi. */
+        int preCheckJobs(Conn c, String side) {
+            append("Controllo i job Data Pump gia' presenti su " + (side.equals("SRC") ? "sorgente" : "target") + " ...\n");
+            JobsInfo ji = queryJobs(c, side);
+            if (ji == null) { append("(controllo non riuscito: continuo senza)\n"); return 0; }
+            List<JobsInfo.DpJob> run = ji.running(), stop = ji.stopped();
+            if (!stop.isEmpty()) append("Nota: " + stop.size() + " job fermi (NOT RUNNING): " + stop + ". Se sono residui vecchi vanno rimossi, altrimenti si possono riprendere con Riaggancia.\n");
+            if (run.isEmpty()) { append("Nessun job in corso.\n"); return 0; }
+            StringBuilder b = new StringBuilder();
+            for (JobsInfo.DpJob j : run) b.append("  ").append(j).append('\n');
+            append("ATTENZIONE: ci sono gia' job Data Pump in corso:\n" + b);
+            int ch = choose("Ci sono gia' job Data Pump in corso sul " + (side.equals("SRC") ? "SORGENTE" : "TARGET") + ":\n\n" + b
+                + "\nSe una disconnessione ha interrotto il programma, il job sul server sta ancora girando: usa Riaggancia invece di rilanciare.",
+                "Lancia comunque", "Salta il passo", "Interrompi");
+            return ch == 0 ? 0 : ch == 1 ? 1 : 2;
+        }
+
+        String sideChoice(String what) {
+            int ch = choose(what + ": su quale server?", "Sorgente", "Target", "Annulla");
+            return ch == 0 ? "SRC" : ch == 1 ? "TGT" : null;
+        }
+
+        void doJobs() {
+            if (kit == null) { info("Genera prima il kit (scheda 2)."); return; }
+            srcForm.read(src); tgtForm.read(tgt); saveSettings();
+            final String side = sideChoice("Stato job");
+            if (side == null) return;
+            final Conn c = copy(side.equals("SRC") ? src : tgt);
+            if (!c.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
+            async("Stato job", new Runnable() { public void run() {
+                append("\n==== Stato job Data Pump su " + sideLabel(side) + "\n");
+                JobsInfo ji = queryJobs(c, side);
+                append(ji == null ? "\nNon sono riuscito a leggere i job (vedi sopra).\n" : "\n" + ji.jobs.size() + " job trovati.\n");
+            }});
+        }
+
+        void doAttach() {
+            if (kit == null) { info("Genera prima il kit (scheda 2)."); return; }
+            srcForm.read(src); tgtForm.read(tgt); saveSettings();
+            final String side = sideChoice("Riaggancia");
+            if (side == null) return;
+            final Conn c = copy(side.equals("SRC") ? src : tgt);
+            if (!c.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
+            final String user = getField("DB_USER").isEmpty() ? "system" : getField("DB_USER");
+            final String tns = getField(side.equals("SRC") ? "SRC_TNS" : "TGT_TNS");
+            async("Riaggancia", new Runnable() { public void run() {
+                append("\n==== Riaggancia a un job su " + sideLabel(side) + "\n");
+                JobsInfo ji = queryJobs(c, side);
+                if (ji == null) { append("Non riesco a leggere i job.\n"); return; }
+                if (ji.jobs.isEmpty()) { append("Nessun job Data Pump da riagganciare.\n"); return; }
+                JobsInfo.DpJob pick = ji.jobs.get(0);
+                if (ji.jobs.size() > 1) {
+                    final Object[] opts = ji.jobs.toArray();
+                    final Object[] sel = new Object[1];
+                    try { onEdt(new Runnable() { public void run() {
+                        sel[0] = JOptionPane.showInputDialog(root, "Quale job?", "Riaggancia", JOptionPane.QUESTION_MESSAGE, null, opts, opts[0]);
+                    }}); } catch (Exception e) { return; }
+                    if (sel[0] == null) return;
+                    pick = (JobsInfo.DpJob) sel[0];
+                }
+                String conn = tns.isEmpty() ? user : user + "@" + tns;
+                append("Mi aggancio a " + pick.full() + " con " + pick.tool() + " (chiede la password). EXIT_CLIENT lascia il job in esecuzione.\n");
+                java.util.List<String> args = new ArrayList<String>(java.util.Arrays.asList(pick.tool(), conn, "attach=" + pick.full()));
+                synchronized (capture) { capture.setLength(0); }
+                int rc = session.run(Session.rawCommand(c, side, kitDir, kit.dir, args), kitDir);
+                append("\n[riaggancio terminato, codice " + rc + "; il job sul server non e' stato fermato]\n");
+            }});
+        }
+
+        Conn copy(Conn c) {
+            Conn n = new Conn();
+            n.ssh = c.ssh; n.host = c.host; n.user = c.user; n.sid = c.sid; n.home = c.home; n.pdb = c.pdb; n.schemi = c.schemi;
+            return n;
+        }
+
+        boolean ensurePrepared(Conn c, String side) {
+            String key = side + "|" + (kit == null ? "" : kit.dir) + "|" + c.target() + "|" + c.sid + "|" + c.home + "|" + c.pdb;
+            if (prepared.contains(key)) return true;
+            if (!c.ssh && Session.isWindows()) { append("Il modo 'questo computer' funziona solo su Linux: usa SSH.\n"); return false; }
+            boolean ok = session.prepare(c, side, kitDir, kit.dir);
+            if (ok) prepared.add(key);
+            return ok;
+        }
+
+        void setStatus(final int row, final String s) {
+            if (kitDir != null && row >= 0 && row < model.steps.size()) new KitState(kitDir).put(model.steps.get(row).file, s);
+            SwingUtilities.invokeLater(new Runnable() { public void run() { model.setStatus(row, s); } });
+        }
+
+        // ---------------------------------------------------------------- confronti
+
+        String compareConta(Conn cs, Conn ct) {
+            if (!ensurePrepared(cs, "SRC") || !ensurePrepared(ct, "TGT")) return "ERRORE";
+            if (!session.fetch(cs, kitDir, kit.dir, "conta_src.txt")) { append("Manca conta_src.txt: esegui prima 60_verifica_src.sql.\n"); return "ERRORE manca src"; }
+            if (!session.fetch(ct, kitDir, kit.dir, "conta_tgt.txt")) { append("Manca conta_tgt.txt: esegui prima 61_verifica_tgt.sql.\n"); return "ERRORE manca tgt"; }
+            try {
+                String a = Env.readText(new File(kitDir, "conta_src.txt").toPath()), b = Env.readText(new File(kitDir, "conta_tgt.txt").toPath());
+                a = applyRemap(a, getField("REMAP_SCHEMA"));
+                Compare.Report r = Compare.conta(a, b);
+                append("\n=== Confronto conteggi righe\n" + r.text);
+                return r.identical ? "IDENTICO" : "DIFFERENZE";
+            } catch (IOException e) { append("Errore: " + e.getMessage() + "\n"); return "ERRORE"; }
+        }
+
+        /** Con REMAP_SCHEMA i nomi nel sorgente vanno portati ai nomi del target prima del confronto. */
+        static String applyRemap(String text, String remap) {
+            if (remap.isEmpty()) return text;
+            StringBuilder out = new StringBuilder();
+            for (String line : Env.lines(text)) {
+                for (String p : remap.replace(',', ' ').trim().split("\\s+")) {
+                    int i = p.indexOf(':');
+                    if (i > 0 && line.startsWith(p.substring(0, i) + ".")) { line = p.substring(p.lastIndexOf(':') + 1) + line.substring(i); break; }
+                }
+                out.append(line).append('\n');
+            }
+            return out.toString();
+        }
+
+        String compareDeep(Conn cs, Conn ct) {
+            if (!getField("REMAP_SCHEMA").isEmpty()) append("Nota: con REMAP_SCHEMA i nomi di struttura e hash differiscono: il confronto profondo va letto a mano.\n");
+            if (!ensurePrepared(cs, "SRC") || !ensurePrepared(ct, "TGT")) return "ERRORE";
+            boolean all = true, same = true;
+            String[] pair = {"struttura", "hash"};
+            for (String t : pair) {
+                boolean a = session.fetch(cs, kitDir, kit.dir, t + "_src.txt"), b = session.fetch(ct, kitDir, kit.dir, t + "_tgt.txt");
+                if (!a || !b) { append("Mancano " + t + "_src.txt / " + t + "_tgt.txt: esegui prima i passi 63/64.\n"); all = false; continue; }
+                try {
+                    Compare.Report r = Compare.profondo(t, Env.readText(new File(kitDir, t + "_src.txt").toPath()), Env.readText(new File(kitDir, t + "_tgt.txt").toPath()));
+                    append("\n" + r.text);
+                    if (!r.identical) same = false;
+                } catch (IOException e) { append("Errore: " + e.getMessage() + "\n"); all = false; }
+            }
+            return !all ? "ERRORE file mancanti" : same ? "IDENTICO" : "DIFFERENZE";
+        }
+    }
+}

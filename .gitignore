@@ -1,0 +1,7 @@
+build/
+*.jar
+lavoro/
+kit_*/
+*.class
+config.env
+dpkit.properties

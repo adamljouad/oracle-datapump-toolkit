@@ -1,0 +1,92 @@
+# Oracle Data Pump Toolkit 2.3.3
+
+Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
+Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
+
+## Novita' 2.5.0
+- **Scheda Lavori**: elenco di tutti i kit nella cartella di lavoro, con stato (passi OK, con errori, IN BACKGROUND). Chiudi il programma quando vuoi: riaprilo, scegli il lavoro e "Apri e continua" ripristina i passi gia' fatti e ti riaggancia al job in background.
+- Stato dei passi salvato nel kit (`stato_passi.txt`).
+- **Utenti e password** in un solo dialogo: utente e password di sorgente e target. Nuova opzione `TGT_DB_USER` (utente Data Pump sul target, vuoto = come il sorgente).
+- **Errori leggibili**: un passo fallito mostra una finestra scorrevole con le righe ORA-/UDE- e la coda dell'output; doppio clic sulla riga del passo o pulsante "Errori" per rileggerli. A fine esecuzione c'e' il riepilogo (OK / in errore).
+- Pulsanti della scheda Esegui riordinati; i job server-side hanno un gruppo a parte.
+
+## Correzione 2.4.0
+- Password Data Pump: non viene piu' scritta in un prompt (expdp/impdp la leggono dal terminale e rifiutavano l'input con UDE-00002). Con la password impostata nelle Credenziali, il passo parte senza prompt: la password va in un file parametri temporaneo (permessi 600, cancellato subito) e non compare in `ps` ne' nei log. Vale anche per il background.
+
+## Avvio
+
+- **Windows**: doppio clic su `Avvia.bat` (serve Java 8 o successivo).
+- **Linux / Mac / server Oracle**: `./avvia.sh` (sul server usa il JDK dentro `ORACLE_HOME`). Senza schermo grafico usa la riga di comando (vedi sotto) oppure `ssh -X`.
+
+Si lavora in `lavoro/`, accanto al jar. Cambi cartella con il pulsante in alto.
+
+## Uso, in 3 schede
+
+1. **Raccogli**: per sorgente e target scegli "Su questo computer" oppure "Via SSH", compili SID e ORACLE_HOME e premi *Raccogli valori* (sola lettura). *Prova connessione* controlla che tutto risponda. Se hai già i file `valori_*.env`, usa *Carica file*. Poi *Unisci e continua*.
+2. **Configura**: completa `Connessione al sorgente/target` (formato `host:1521/servizio`; per un PDB il service del PDB). A destra ci sono gli avvisi (charset, compatible, cifratura, ASM, LONG). *Genera kit* crea `lavoro/kit_<dump>/`.
+3. **Esegui**: i passi sono già in ordine. Spunta quelli che vuoi e premi *Esegui selezionati*. Prima di ogni passo chiede conferma (si può togliere); *Anteprima comandi* mostra cosa lancerebbe senza eseguire. Se un passo fallisce la sequenza si ferma e te lo chiede. Gli ultimi passi scaricano i risultati dai due server e li confrontano nella finestra.
+
+Correzione 2.3.3: nel background la password viene inviata solo dopo che expdp/impdp hanno mostrato il prompt `Password:` (prima poteva arrivare troppo presto e venire scartata, con esito "password sbagliata" o job fermo).
+
+Correzione 2.3.2: il background non passava la password a expdp/impdp (ORA-01005, UDE-00002): le utility la leggono dal terminale e non da stdin. Ora il passo gira dentro `script` (terminale virtuale) e la password viene inviata solo dopo aver spento l'echo. Se il login viene rifiutato il job si ferma da solo invece di restare in attesa. Serve il comando `script` sul server (util-linux): se manca, il passo parte in primo piano.
+
+Correzione 2.3.1: i pulsanti *Password...*, *Esegui selezionati*, *Stato job* e *Riaggancia* andavano in errore ("Cannot call invokeAndWait from the event dispatcher thread") perché aprivano i dialoghi dal thread sbagliato.
+
+Novità della 2.3:
+
+- **Password una volta sola**: il pulsante *Password...* (e la finestra che compare prima di un export/import) memorizza le password Data Pump di sorgente e target solo in memoria. expdp/impdp non le chiedono più a ogni passo. L'utente è quello del config (`DB_USER`); per cambiarlo si modifica la scheda 2 e si rigenera il kit.
+- **In background sul server** (casella *Export/import in background*, attiva di default): export e import partono staccati dal terminale, quindi si può chiudere la finestra o perdere la connessione. La password passa da una fifo verso un terminale virtuale (mai su disco né negli argomenti). La finestra segue il log; *Annulla* smette solo di seguire. *Segui background* riprende, anche dopo aver chiuso e riaperto il programma sullo stesso kit. A fine job mostra il riepilogo ORA-. Per tornare al primo piano togli la spunta.
+- **DDL di profili, ruoli, utenti e grant dei ruoli** (`INCLUDE_DDL`, attivo di default; ignorato con i remap): passo 26 sul sorgente (genera `ddl_<dump>_01..04`), 36 sul target prima dell'import (profili, ruoli, utenti con password e quote), 56 dopo l'import (grant dei ruoli custom e grant sugli oggetti degli utenti). I file contengono gli hash delle password: cancellarli a fine lavoro. Se i db link non servono, `INCLUDE_EXTRA="no"` evita il passo 55, che ora è in parte ridondante.
+- I controlli di struttura (63) verificano anche ruoli custom, loro grant e limiti dei profili.
+- Il copia-kit sul server non sovrascrive più i file di un job in esecuzione.
+
+Novità della 2.2:
+
+- **Job Data Pump lato server**: un export/import gira dentro il database, quindi se la finestra o l'SSH si interrompono il job continua. Prima di ogni export/import la finestra controlla `dba_datapump_jobs` e, se c'è già un job in corso, ti avvisa invece di lanciarne un secondo (puoi saltare il passo o interrompere). I job fermi (`NOT RUNNING`) vengono segnalati.
+- **Stato job** (scheda Esegui): elenca i job presenti e l'avanzamento, in sola lettura.
+- **Riaggancia**: si collega a un job in corso con `impdp/expdp attach=`, chiede la password e poi propone `STATUS` o `EXIT_CLIENT` (esce lasciando il job in esecuzione).
+- **Più veloce**: su Linux/Mac una sola connessione SSH viene riusata da tutti i passi; la console non rallenta con output molto lunghi.
+
+Novità della 2.1:
+
+- **Log**: tutto quello che vedi in console viene scritto anche in `log_esecuzione.txt` dentro la cartella del kit (prima del kit: `log_raccolta.txt` in `lavoro/`). Le password non compaiono. *Apri log* lo apre.
+- **Connessioni suggerite**: *Raccogli* legge anche i servizi attivi e la porta del listener; *Unisci e continua* compila `Connessione al sorgente/target` come `host:porta/servizio` (controlla che il servizio sia quello giusto, soprattutto su RAC e PDB).
+- **Riepilogo Data Pump**: dopo export e import la finestra conta i codici `ORA-`/`IMP-`/`EXP-`, li spiega in italiano e scrive l'esito nella tabella (OK, CON N ERRORI, ERRORE FATALE).
+- **Opzioni avanzate** nascoste di default (spunta *Mostra opzioni avanzate*); barra di stato in basso.
+
+La console in basso mostra l'output. Quando un programma chiede una password o `[s/N]` si apre una finestra; per altre risposte c'è il campo *Risposta manuale*.
+
+## Per "Via SSH"
+
+- Servono `ssh` e `scp` nel PATH (Windows 10/11: Impostazioni, App, Funzionalità facoltative, *Client OpenSSH*).
+- Accesso **con chiave**, senza password SSH: `ssh-keygen` e poi `ssh-copy-id oracle@host`. Fai una prima connessione a mano per accettare la chiave del server.
+- Il passo `40_copia.sh` parte dal sorgente: il sorgente deve poter fare `scp` verso il target (se chiede la password, la finestra la chiede a te).
+- Il kit viene copiato nella home dell'utente SSH, in `kit_<dump>/`.
+
+"Su questo computer" vale solo su Linux, con Oracle installato.
+
+## Riga di comando (senza finestra)
+
+    java -jar DataPumpToolkit.jar unisci valori_src.env valori_tgt.env config.env
+    java -jar DataPumpToolkit.jar genera config.env [cartella_kit]
+    java -jar DataPumpToolkit.jar confronta conta_src.txt conta_tgt.txt
+
+## Cartelle
+
+| Cosa | A cosa serve |
+| --- | --- |
+| `DataPumpToolkit.jar` | il programma (contiene anche gli script da generare e `raccogli_valori.sh`) |
+| `lavoro/` | valori, `config.env`, kit generati, `dpkit.properties` (host, utenti, SID: nessuna password) |
+| `script_bash/` | i tre script bash della versione 1, ancora funzionanti, con il modello del brogliaccio |
+| `sorgenti/` | codice Java; `./costruisci.sh` ricrea il jar (serve un JDK) |
+
+## Stato delle prove
+
+- **Provato**: il jar genera file identici a `genera_kit.sh` e `unisci_valori.sh` su 5 configurazioni diverse (dump e network, RAC, ASM, OMF, remap, cifratura, compressione). Esecuzione locale e via SSH simulato con finti sqlplus/expdp: copia del kit, prompt delle password e di `[s/N]`, codici di uscita, raccolta e confronti. Le schede disegnate in memoria. Nella 2.3: avvio/seguito del background (locale), password automatiche, passi DDL, ripresa con Segui background. Nella 2.2: controllo job, Stato job e Riaggancia con finti sqlplus/impdp (nessun job, job in corso, sqlplus rotto, attach con password, STATUS ed EXIT_CLIENT). Nella 2.1: log su file, lettura servizi/porta (anche quando la query fallisce), riepilogo con output di impdp simulati, esecuzione di un passo dalla finestra con finto expdp che termina con errori.
+- **Non provato**: su un Oracle vero con la finestra, `ssh`/`scp` veri (Windows compreso), `expdp` con la password digitata dalla finestra, i controlli 63/64/65, `METODO="network"`, `ORACLE_PDB_SID` su multitenant. I passi 63/64 e il confronto profondo sono facoltativi e spenti di default.
+- Con REMAP_SCHEMA il confronto dei conteggi riallinea i nomi degli schemi; quello profondo no e va letto a mano.
+
+## Limiti noti
+
+Solo modalità per schemi (niente `tabelle`, `full`, transportable tablespaces). Con colonne LONG il metodo `network` fallisce (`ORA-31679`). Con target su standby non usare `DISABLE_ARCHIVE_LOGGING`.
+Un `ORA-01843 / ORA-39083` visto in un import precedente non è stato diagnosticato: se ricompare, controlla `NLS_LANGUAGE`, `NLS_TERRITORY`, `NLS_DATE_FORMAT` sui due database.
