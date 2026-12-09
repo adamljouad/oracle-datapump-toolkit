@@ -7,6 +7,7 @@ set -u
 ls __DP_PATH__/__DUMP___*.dmp >/dev/null 2>&1 && { echo "Ci sono gia' dump con questo nome in __DP_PATH__: cambiare DUMP_FILE o spostarli"; exit 1; }
 SCN="__SCN__"
 __SCNBLOCK__
+__PARLINE__
 expdp __DB_USER__@__SRC_TNS__ \
   __EXPOPTS__
 rc=$?

@@ -94,4 +94,26 @@ public final class Compare {
         Integer c = m.get(k);
         m.put(k, c == null ? 1 : c + 1);
     }
+
+    /** Invalidi: interessano quelli invalidi sul target ma validi sul sorgente (nuovi problemi). identical = nessun nuovo invalido. */
+    public static Report invalidi(String src, String tgt) {
+        Map<String, Integer> a = multiset(src), b = multiset(tgt);
+        List<String> nuovi = minus(b, a), solo = minus(a, b);
+        int ambo = total(b) - nuovi.size();
+        Report r = new Report();
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== Oggetti invalidi: ").append(total(a)).append(" sul sorgente, ").append(total(b)).append(" sul target (dopo la ricompilazione)\n");
+        if (nuovi.isEmpty()) {
+            r.identical = true;
+            sb.append(total(b) == 0 ? "Nessun invalido sul target.\n" : "Nessun invalido nuovo: i " + total(b) + " invalidi sul target lo sono anche sul sorgente (da sistemare a parte).\n");
+        } else {
+            sb.append("NUOVI sul target (validi sul sorgente): ").append(nuovi.size()).append(" - da controllare (grant mancanti, db link, dipendenze da altri schemi)\n");
+            int n = 0;
+            for (String s : nuovi) { if (n++ >= 60) { sb.append("  ... altri ").append(nuovi.size() - 60).append('\n'); break; } sb.append("> ").append(s).append('\n'); }
+            if (ambo > 0) sb.append("Invalidi anche sul sorgente (attesi): ").append(ambo).append('\n');
+        }
+        if (!solo.isEmpty()) sb.append("Invalidi solo sul sorgente (sul target risultano validi): ").append(solo.size()).append('\n');
+        r.text = sb.toString();
+        return r;
+    }
 }

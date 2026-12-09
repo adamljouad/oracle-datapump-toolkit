@@ -127,6 +127,7 @@ public final class Generator {
         String tgtDpPath = g(C, "TGT_DP_PATH", dpPath);
         String dump = g(C, "DUMP_FILE", "");
         String par = g(C, "PARALLEL", "2");
+        boolean parAuto = par.equalsIgnoreCase("auto");
         String fsize = g(C, "FILESIZE", "5G");
         String scn = g(C, "SCN", "");
         String srcRac = g(C, "SRC_RAC", "");
@@ -191,7 +192,7 @@ public final class Generator {
 
         // ---- opzioni expdp
         List<String> expo = new ArrayList<String>(Arrays.asList("schemas=" + app, "directory=" + dpDir,
-            "dumpfile=" + dump + "_%U.dmp", "logfile=exp_" + dump + ".log", "parallel=" + par, "filesize=" + fsize));
+            "dumpfile=" + dump + "_%U.dmp", "logfile=exp_" + dump + ".log", "parallel=" + (parAuto ? "$PAR" : par), "filesize=" + fsize));
         if (srcRac.equals("TRUE")) expo.add("cluster=n");
         if (comp.equals("metadata_only") || comp.equals("all")) expo.add("compression=" + comp);
         if (flashback.equals("scn")) expo.add("flashback_scn=$SCN");
@@ -222,7 +223,7 @@ public final class Generator {
             impo.add("directory=" + tgtDpDir); impo.add("dumpfile=" + dump + "_%U.dmp"); impo.add("logfile=imp_" + dump + ".log");
         }
         if (encr.equals("yes") && metodo.equals("dump")) impo.add("encryption_pwd_prompt=yes");
-        impo.add("parallel=" + par);
+        impo.add("parallel=" + (parAuto ? "$PAR" : par));
         for (String p : words(rsch)) impo.add("remap_schema=" + p);
         for (String p : words(rts)) impo.add("remap_tablespace=" + p);
         if (!tea.equals("skip")) impo.add("table_exists_action=" + tea);
@@ -235,7 +236,7 @@ public final class Generator {
         String scnBlock = flashback.equals("scn") ? SCN_BLOCK_FRESH : SCN_BLOCK_NONE;
 
         // ---- tablespace
-        StringBuilder ts = new StringBuilder();
+        StringBuilder ts = new StringBuilder(), tsNeed = new StringBuilder();
         for (String item : words(tsList)) {
             String name = item.contains(":") ? item.substring(0, item.indexOf(':')) : item;
             String[] parts = item.split(":");
@@ -245,6 +246,7 @@ public final class Generator {
             String tn = RT.containsKey(name) ? RT.get(name) : name;
             long need = mb * 13 / 10;
             long size = need < 100 ? 100 : need;
+            tsNeed.append(tn).append(':').append(need).append(':').append(size).append(':').append(temp ? "T" : "D").append(' ');
             long max = mb * 3; if (max < 1024) max = 1024;
             String low = tn.toLowerCase();
             String clause;
@@ -276,7 +278,12 @@ public final class Generator {
         T.put("__DB_USER__", dbUser); T.put("__TGT_DB_USER__", g(C, "TGT_DB_USER", dbUser)); T.put("__SSH_USER__", sshUser);
         T.put("__SRC_TNS__", srcTns); T.put("__TGT_TNS__", tgtTns); T.put("__TGT_HOST__", tgtHost);
         T.put("__DP_DIR__", dpDir); T.put("__DP_PATH__", dpPath); T.put("__TGT_DP_DIR__", tgtDpDir); T.put("__TGT_DP_PATH__", tgtDpPath);
-        T.put("__DUMP__", dump); T.put("__SCN__", scn); T.put("__PAR__", par); T.put("__DBLINK__", dblink);
+        T.put("__DUMP__", dump); T.put("__SCN__", scn); T.put("__PAR__", parAuto ? "dbms_stats.auto_degree" : par);
+        T.put("__PARLINE__", parAuto ? "PAR=$(nproc 2>/dev/null || echo 2); [ \"$PAR\" -gt 8 ] && PAR=8; echo \"parallelismo automatico: $PAR (CPU di questo server, massimo 8)\"" : "");
+        T.put("__METODO__", metodo); T.put("__DFDIR__", dfDir);
+        T.put("__DUMPPCT__", content.equals("metadata_only") ? "2" : comp.equals("all") ? "35" : "100");
+        T.put("__DUMPNOTE__", content.equals("metadata_only") ? "solo metadati" : comp.equals("all") ? "con compressione, stima prudente" : "senza compressione");
+        T.put("__TSNEED__", tsNeed.length() > 0 ? tsNeed.toString().trim() : ""); T.put("__DBLINK__", dblink);
         T.put("__SCHEMA_IN__", schemaIn); T.put("__TGT_IN__", tgtIn);
         T.put("__EXPOPTS__", joinOpts(expo)); T.put("__EXTOPTS__", joinOpts(exto)); T.put("__EXTPAR__", xp.toString().trim()); T.put("__IMPOPTS__", joinOpts(impo));
         T.put("__COPYFILES__", ddlOn ? " ddl___DUMP___*.sql".replace("___DUMP___", "_" + dump + "_") : "");
@@ -286,6 +293,8 @@ public final class Generator {
 
         // ================================================================ SORGENTE
         emit(kit, T, "10_src_directory.sh", true, "10_src_directory.sh");
+        emit(kit, T, "_spazio.sh", true, "spazio.sh");
+        if (metodo.equals("dump")) { emit(kit, T, "90_pulizia_src.sh", true, "90_pulizia_src.sh"); emit(kit, T, "90_pulizia_tgt.sh", true, "90_pulizia_tgt.sh"); }
         if (metodo.equals("dump")) {
             emit(kit, T, "20_export.sh", true, "20_export.sh");
             if (incExtra.equals("yes")) emit(kit, T, "25_export_extra.sh", true, "25_export_extra.sh");
@@ -352,7 +361,9 @@ public final class Generator {
         l.append("| 13 | ovunque | 62_confronta.sh | confronto dei conteggi (portare i due conta_*.txt nella stessa cartella) |\n");
         l.append("| 14 | SORGENTE e TARGET | 63_struttura_src.sql / 63_struttura_tgt.sql | struttura: colonne, vincoli, indici, sequenze, grant, codice, job... |\n");
         l.append("| 15 | SORGENTE e TARGET | 64_hash_src.sql / 64_hash_tgt.sql | hash dei dati di ogni tabella (piu' lento) |\n");
-        l.append("| 16 | ovunque | 65_confronta_profondo.sh | confronto di struttura e hash (servono i 4 file .txt prodotti sopra) |\n\n");
+        l.append("| 16 | ovunque | 65_confronta_profondo.sh | confronto di struttura e hash (servono i 4 file .txt prodotti sopra) |\n");
+        if (metodo.equals("dump")) l.append("| 17 | SORGENTE e TARGET | 90_pulizia_src.sh / 90_pulizia_tgt.sh | a fine lavoro: cancella i DDL con gli hash delle password e, se vuoi, i dump (con conferma) |\n");
+        l.append("\nIl programma confronta anche gli oggetti invalidi (invalidi_src.txt / invalidi_tgt.txt, scritti da 60 e 61): solo quelli invalidi sul target e validi sul sorgente sono da controllare.\n\n");
         l.append("L'ordine della tabella e' quello consigliato: i numeri nei nomi dei file servono solo a riconoscerli. Il post-import (70) va fatto PRIMA delle verifiche, cosi' gli invalidi sono quelli veri.\n");
         l.append("Dopo l'import: test funzionale col referente, poi backup RMAN del target. Il rollback e' nel brogliaccio (sezione 7).\n");
         put(kit, "00_LEGGIMI.md", l.toString(), false);

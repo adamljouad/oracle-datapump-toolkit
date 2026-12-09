@@ -237,7 +237,7 @@ public final class Session {
         if (all != null) for (File f : all) {
             String n = f.getName();
             if (!f.isFile()) continue;
-            if (n.startsWith("conta_") || n.startsWith("struttura_") || n.startsWith("hash_") || n.startsWith("log_") || n.startsWith("bg_")
+            if (n.startsWith("conta_") || n.startsWith("invalidi_") || n.startsWith("struttura_") || n.startsWith("hash_") || n.startsWith("log_") || n.startsWith("bg_")
                 || n.equals("stato_passi.txt") || n.equals("pipe_attivo.txt") || n.startsWith("pipe.")) continue;   // risultati, log e stato, non script
             if (n.startsWith("_run_") && !n.equals(wrapperName(side))) continue;
             files.add(f.getName());     // solo nomi: scp lanciato dalla cartella del kit (niente "C:\..." che scp scambia per un host)

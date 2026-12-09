@@ -10,7 +10,7 @@ import java.util.List;
 public final class Main {
     private Main() {}
 
-    static final String VERSIONE = "2.8.1";
+    static final String VERSIONE = "2.9.0";
 
     public static void main(String[] a) throws Exception {
         System.setOut(new PrintStream(System.out, true, "UTF-8"));

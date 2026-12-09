@@ -7,6 +7,10 @@ prompt === OGGETTI PER SCHEMA E TIPO
 select owner, object_type, count(*) n from dba_objects where owner in (__TGT_IN__) group by owner, object_type order by 1,2;
 prompt === OGGETTI INVALIDI
 select owner, object_type, object_name from dba_objects where status='INVALID' and owner in (__TGT_IN__) order by 1,2,3;
+prompt === INVALIDI: scritti in invalidi_tgt.txt (OWNER;TIPO;NOME)
+spool invalidi_tgt.txt
+select owner||';'||object_type||';'||object_name from dba_objects where status='INVALID' and owner in (__TGT_IN__) order by 1;
+spool off
 prompt === RIGHE PER TABELLA: scritte in conta_tgt.txt
 spool conta_tgt.txt
 declare c number;

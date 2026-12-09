@@ -4,6 +4,7 @@
 # __TGT_TNS__ deve essere risolvibile anche su questo server (tnsnames.ora) oppure usare la forma ip:1521/servizio.
 set -u
 ls __TGT_DP_PATH__/__DUMP___*.dmp >/dev/null 2>&1 || { echo "Nessun dump in __TGT_DP_PATH__: copiarlo (40_copia.sh)"; exit 1; }
+__PARLINE__
 impdp __TGT_DB_USER__@__TGT_TNS__ \
   __IMPOPTS__
 rc=$?

@@ -115,7 +115,7 @@ final class Gui {
             new Def("DP_DIR", "Directory object", "", "DP_DIR"),
             new Def("DP_PATH", "Cartella sul sorgente", "", ""),
             new Def("TGT_DP_PATH", "Cartella sul target", "", ""),
-            new Def("PARALLEL", "Parallelismo", "proposto in base alle CPU del server più piccolo", "2"),
+            new Def("PARALLEL", "Parallelismo", "numero fisso (proposto in base alle CPU del server piu' piccolo) oppure auto = CPU del server al momento dell'export/import, massimo 8", "2"),
             new Def("FILESIZE", "Dimensione dei file dump", "", "5G"),
             new Def("SCN", "SCN", "indicativo: 20_export riprende quello fresco", ""),
         }},
@@ -224,7 +224,7 @@ final class Gui {
                 case 0: return on.get(r);
                 case 1: return String.valueOf(r + 1);
                 case 2: return s.side.equals("SRC") ? "SORGENTE" : s.side.equals("TGT") ? "TARGET" : "confronto";
-                case 3: return s.isCompare() ? (s.file.equals("@conta") ? "conteggi righe" : "struttura e hash") : s.file;
+                case 3: return s.isCompare() ? (s.file.equals("@conta") ? "conteggi righe" : s.file.equals("@invalidi") ? "oggetti invalidi" : "struttura e hash") : s.file;
                 case 4: return s.desc + (s.optional ? "  [facoltativo]" : "");
                 default: return status.get(r);
             }
@@ -1246,7 +1246,10 @@ final class Gui {
             b.add(run); b.add(autoBtn); b.add(dry); b.add(credBtn); b.add(credLbl);
             JPanel opts = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             opts.add(chkConfirm); opts.add(chkBg); opts.add(chkKeepGoing);
-            b2.add(all); b2.add(none); b2.add(folder); b2.add(errBtn);
+            JButton retryBtn = new JButton("Riparti dal fallito");
+            retryBtn.setToolTipText("Seleziona i passi non ancora riusciti (falliti, saltati, interrotti o mai eseguiti) e lascia fuori quelli gia' OK, poi li rilancia");
+            retryBtn.addActionListener(e -> restartFromFailed());
+            b2.add(all); b2.add(none); b2.add(folder); b2.add(errBtn); b2.add(retryBtn);
             JPanel jb = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             jb.setBorder(BorderFactory.createTitledBorder("Job Data Pump sul server"));
             jb.add(jobsBtn); jb.add(attachBtn); jb.add(followBtn); jb.add(stopPipeBtn);
@@ -1259,6 +1262,29 @@ final class Gui {
         }
 
         String sideLabel(String side) { Conn c = side.equals("SRC") ? src : tgt; return (side.equals("SRC") ? "SORGENTE " : "TARGET ") + "(" + c.descrizione() + ", SID " + c.sid + ")"; }
+
+        /** Passo concluso con successo: non va rifatto. */
+        static boolean isDone(String v) { return v != null && (v.startsWith("OK") || v.equals("IDENTICO") || v.startsWith("CON ")); }
+
+        /** Seleziona i passi da rifare (non riusciti, saltati, interrotti o mai eseguiti, gia' scelti o obbligatori) e li rilancia. */
+        void restartFromFailed() {
+            if (kit == null) { info("Apri o genera prima un lavoro."); return; }
+            int first = -1, n = 0;
+            for (int i = 0; i < model.steps.size(); i++) {
+                String v = model.status.get(i);
+                boolean redo = !isDone(v) && (!model.steps.get(i).optional || model.on.get(i) || (v != null && (v.startsWith("ERRORE") || v.startsWith("saltato") || v.startsWith("interrotto") || v.startsWith("annullato"))));
+                if (v != null && v.startsWith("in coda")) redo = false;
+                if (v != null && (v.startsWith("in background") || v.startsWith("in corso"))) redo = false;
+                model.on.set(i, redo);
+                if (redo) { n++; if (first < 0) first = i; }
+            }
+            model.fireTableDataChanged();
+            if (n == 0) { info("Non c'e' niente da rilanciare: tutti i passi risultano riusciti (o ancora in corso sul server)."); return; }
+            Steps.Step fs = model.steps.get(first);
+            int c = choose("Riparto dal passo " + (first + 1) + " (" + fs.file + "): " + n + " passi da eseguire, quelli gia' riusciti restano fuori.\n\nCome li eseguo?", "Autonomia sul server", "In primo piano", "Annulla");
+            if (c == 0) doAutonomous();
+            else if (c == 1) runSelected(false);
+        }
 
         void runSelected(final boolean dry) {
             if (kit == null) { info("Genera prima il kit (scheda 2)."); return; }
@@ -1303,7 +1329,7 @@ final class Gui {
                             if (ch != 0) { if (ch == 1) { setStatus(row, "saltato"); continue; } break; }
                         }
                         setStatus(row, "in corso...");
-                        String r = st.file.equals("@conta") ? compareConta(cs, ct) : compareDeep(cs, ct);
+                        String r = st.file.equals("@conta") ? compareConta(cs, ct) : st.file.equals("@invalidi") ? compareInvalidi(cs, ct) : compareDeep(cs, ct);
                         setStatus(row, r);
                         continue;
                     }
@@ -1560,7 +1586,7 @@ final class Gui {
                 steps.add(st.side + ":" + st.file); rows.add(i);
                 if (PIPE_NEEDS_SRC.matcher(st.file).matches()) needSrc = true;
                 if (PIPE_NEEDS_TGT.matcher(st.file).matches()) needTgt = true;
-                if (st.file.matches("(36_tgt_ddl|55_import_extra|56_tgt_grant_ruoli)\\.sh")) confirmSteps = true;
+                if (st.file.matches("(36_tgt_ddl|55_import_extra|56_tgt_grant_ruoli|90_pulizia_src|90_pulizia_tgt)\\.sh")) confirmSteps = true;
             }
             if (steps.isEmpty()) { info("Nessun passo selezionato."); return; }
             if (!src.pronto() || !tgt.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME di sorgente e target (scheda 1)."); return; }
@@ -1592,7 +1618,7 @@ final class Gui {
                     if (!line.startsWith("DPKIT_CHK;")) continue;
                     String[] p = line.split(";", 3);
                     if (p.length < 3 || p[1].equals("FINE")) { if (p.length >= 2 && p[1].equals("FINE")) any = true; continue; }
-                    rep.append(p[1].equals("OK") ? "  OK  " : "  ERRORE  ").append(p[2]).append('\n');
+                    rep.append(p[1].equals("OK") ? "  OK  " : p[1].equals("INFO") ? "  info  " : "  ERRORE  ").append(p[2]).append('\n');
                     if (p[1].equals("KO")) bad = true;
                 }
                 append("\nControllo preliminare:\n" + (rep.length() == 0 ? "  (nessuna risposta dal server)\n" : rep.toString()));
@@ -1824,6 +1850,19 @@ final class Gui {
                 Compare.Report r = Compare.conta(a, b);
                 append("\n=== Confronto conteggi righe\n" + r.text);
                 return r.identical ? "IDENTICO" : "DIFFERENZE";
+            } catch (IOException e) { append("Errore: " + e.getMessage() + "\n"); return "ERRORE"; }
+        }
+
+        String compareInvalidi(Conn cs, Conn ct) {
+            if (!ensurePrepared(cs, "SRC") || !ensurePrepared(ct, "TGT")) return "ERRORE";
+            if (!session.fetch(cs, kitDir, kit.dir, "invalidi_src.txt")) { append("Manca invalidi_src.txt: esegui prima 60_verifica_src.sql.\n"); return "ERRORE manca src"; }
+            if (!session.fetch(ct, kitDir, kit.dir, "invalidi_tgt.txt")) { append("Manca invalidi_tgt.txt: esegui prima 61_verifica_tgt.sql (dopo 70_post_import.sql, che ricompila).\n"); return "ERRORE manca tgt"; }
+            try {
+                String a = Env.readText(new File(kitDir, "invalidi_src.txt").toPath()), b = Env.readText(new File(kitDir, "invalidi_tgt.txt").toPath());
+                a = applyRemap(a, getField("REMAP_SCHEMA"));
+                Compare.Report r = Compare.invalidi(a, b);
+                append("\n" + r.text);
+                return r.identical ? "IDENTICO" : "DIFFERENZE: nuovi invalidi";
             } catch (IOException e) { append("Errore: " + e.getMessage() + "\n"); return "ERRORE"; }
         }
 

@@ -28,6 +28,8 @@ dep_of() {
     50_import.sh) echo "20_export.sh 40_copia.sh 30_tgt_directory.sh 35_tgt_tablespace.sql" ;;
     55_import_extra.sh) echo "25_export_extra.sh 40_copia.sh 30_tgt_directory.sh" ;;
     56_tgt_grant_ruoli.sh) echo "26_export_ddl.sql 40_copia.sh 30_tgt_directory.sh" ;;
+    90_pulizia_src.sh) echo "40_copia.sh 20_export.sh" ;;
+    90_pulizia_tgt.sh) echo "50_import.sh" ;;
   esac
 }
 
@@ -57,6 +59,32 @@ case "$1" in
         ko "ssh $SU@$TH non riuscito: $(tr '\n' ' ' < /tmp/dpkit_chk.err | cut -c1-160). Prova: ssh -o BatchMode=yes $SU@$TH true  (chiave cambiata: ssh-keygen -R $TH; password richiesta: ssh-copy-id $SU@$TH)"
       fi
       rm -f /tmp/dpkit_chk.err
+    fi
+    # spazio (dump e tablespace) e stima banda: righe DPKIT_CHK;OK|KO|INFO
+    if [ -f ./_spazio.sh ]; then
+      SP="$(bash ./_run_src.sh bash ./_spazio.sh src 2>&1)"
+      echo "$SP" | grep '^DPKIT_CHK;'
+      SZ="$(echo "$SP" | sed -n 's/^DPKIT_SIZE;//p' | tail -1)"
+      MB="$(echo "$SZ" | cut -d';' -f1)"; DMB="$(echo "$SZ" | cut -d';' -f2)"; METODO="$(echo "$SZ" | cut -d';' -f3)"
+      if [ -n "$TH" ] && [ -n "$MB" ]; then
+        ssh $SSHO "$SU@$TH" "test -f '$KIT'/_spazio.sh && bash '$KIT'/_run_tgt.sh bash ./_spazio.sh tgt $MB $DMB" 2>/dev/null | grep '^DPKIT_CHK;'
+        # banda verso il target: 64 MB di zeri via ssh (nessun file scritto sul target)
+        T1=$(date +%s%N); dd if=/dev/zero bs=1M count=64 2>/dev/null | ssh $SSHO "$SU@$TH" 'cat > /dev/null' 2>/dev/null; RC=$?; T2=$(date +%s%N)
+        MS=$(( (T2 - T1) / 1000000 ))
+        if [ "$RC" -eq 0 ] && [ "$MS" -gt 0 ]; then
+          BW=$(( 64 * 1000 / MS )); [ "$BW" -lt 1 ] && BW=1
+          echo "DPKIT_CHK;INFO;banda sorgente -> target (ssh): circa $BW MB/s"
+          if [ "$METODO" = "dump" ]; then
+            CM=$(( DMB / BW / 60 ))
+            echo "DPKIT_CHK;INFO;con METODO=dump la copia dei dump (circa $DMB MB) richiede $([ "$CM" -lt 1 ] && echo "meno di 1 min" || echo "circa $CM min") oltre all'export e all'import"
+            [ "$CM" -ge 30 ] && echo "DPKIT_CHK;INFO;consiglio: copia lunga; METODO=network evita dump e copia (mai provato su sistemi reali), valutalo se hai un db link"
+          elif [ "$METODO" = "network" ]; then
+            NM=$(( MB / BW / 60 ))
+            echo "DPKIT_CHK;INFO;con METODO=network i dati (circa $MB MB) viaggiano via db link: almeno $([ "$NM" -lt 1 ] && echo "meno di 1 min" || echo "circa $NM min") di rete, sorgente e target legati per tutta la durata"
+            [ "$NM" -lt 10 ] && echo "DPKIT_CHK;INFO;consiglio: poca roba e rete buona, network e' adatto; per grandi volumi o rete lenta preferisci dump"
+          fi
+        fi
+      fi
     fi
     echo "DPKIT_CHK;FINE;"
     exit 0 ;;
@@ -92,7 +120,7 @@ for it in "$@"; do
   side="${it%%:*}"; step="${it#*:}"
   ans="s"
   case "$step" in
-    36_tgt_ddl.sh|55_import_extra.sh|56_tgt_grant_ruoli.sh)
+    36_tgt_ddl.sh|55_import_extra.sh|56_tgt_grant_ruoli.sh|90_pulizia_src.sh|90_pulizia_tgt.sh)
       if [ "$CONF" != "s" ]; then set_st "$step" "saltato (conferma negata in anticipo)"; echo "==== PASSO $step: saltato ====" >> "$LOG"; continue; fi ;;
   esac
   # dipendenze: se un passo da cui dipende e' fallito, questo non ha senso e viene saltato

@@ -3,6 +3,16 @@
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
 
+## Novita' 2.9.0
+
+- **Spazio nel controllo preliminare** (`_spazio.sh`, lanciato da "Esegui in autonomia"): stima dei dati degli schemi e del dump (con `content`/`compression`), spazio libero nella cartella dump di sorgente e target, spazio residuo dei tablespace che esistono gia' e posto per creare quelli mancanti (filesystem o diskgroup ASM). Spazio insufficiente = errore che blocca l'avvio (a meno che tu confermi).
+- **Banda e metodo**: il controllo misura la banda ssh sorgente->target e stima la durata della copia dei dump; consiglia `METODO=network` se la copia supera 30 minuti (network resta mai provato su sistemi reali).
+- **Invalidi sorgente/target**: 60 e 61 scrivono `invalidi_src.txt` / `invalidi_tgt.txt`; il nuovo confronto `@invalidi` segnala solo quelli invalidi sul target e validi sul sorgente.
+- **Pulizia a fine lavoro** (`90_pulizia_src.sh`, `90_pulizia_tgt.sh`, opzionali): cancella i DDL con gli hash delle password e, a parte e solo se rispondi, i dump. In autonomia i dump non vengono mai cancellati.
+- **Riparti dal fallito**: seleziona i passi non riusciti, saltati, interrotti o mai eseguiti e lascia fuori quelli gia' OK, poi li esegue in autonomia o in primo piano.
+- **`PARALLEL=auto`**: usa le CPU del server al momento dell'export/import (massimo 8) e il grado automatico per le statistiche.
+- Per un CDB: compila il campo PDB (scheda 1) e usa in SRC_TNS/TGT_TNS il service del PDB.
+
 ## Correzione 2.8.1 - profili/ruoli/db link dell'export extra
 
 L'export extra (`25_export_extra.sh`) usava `full=y include=PROFILE,DB_LINK` senza filtri, quindi portava **tutti** i profili (e i db link, e i ruoli con DDL spento) del database. Ora il filtro sui nomi e' in `extra_<dump>.par`: solo i profili degli utenti migrati, i ruoli collegati a loro (catena inclusa, secondo `ROLES_SCOPE`) e i db link degli schemi + PUBLIC. Lo shim `_pw.sh` unisce il parfile al proprio.

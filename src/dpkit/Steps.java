@@ -43,11 +43,16 @@ public final class Steps {
         s.add(new Step("60_verifica_src.sql", "SRC", "Verifica sorgente: oggetti e righe per tabella", false, false));
         s.add(new Step("61_verifica_tgt.sql", "TGT", "Verifica target: oggetti e righe per tabella", false, false));
         s.add(new Step("@conta", "", "Confronta i conteggi sorgente/target", false, false));
+        s.add(new Step("@invalidi", "", "Confronta gli oggetti invalidi sorgente/target (dopo la ricompilazione)", false, false));
         s.add(new Step("63_struttura_src.sql", "SRC", "Struttura sorgente (controllo profondo, non provato)", true, false));
         s.add(new Step("63_struttura_tgt.sql", "TGT", "Struttura target (controllo profondo, non provato)", true, false));
         s.add(new Step("64_hash_src.sql", "SRC", "Hash dei dati sorgente (lento, non provato)", true, false));
         s.add(new Step("64_hash_tgt.sql", "TGT", "Hash dei dati target (lento, non provato)", true, false));
         s.add(new Step("@profondo", "", "Confronta struttura e hash", true, false));
+        if (dump) {
+            s.add(new Step("90_pulizia_src.sh", "SRC", "Pulizia: cancella DDL (hash password) e, se vuoi, i dump (con conferma)", true, true));
+            s.add(new Step("90_pulizia_tgt.sh", "TGT", "Pulizia: cancella DDL (hash password) e, se vuoi, i dump (con conferma)", true, true));
+        }
         return s;
     }
 }

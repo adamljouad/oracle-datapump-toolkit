@@ -12,6 +12,7 @@ SQL
 fi
 case "$SCN" in ''|*[!0-9]*) echo "SCN dal sorgente non disponibile (db link?)"; exit 1 ;; esac
 echo "SCN usato: $SCN"
+__PARLINE__
 impdp __TGT_DB_USER__@__TGT_TNS__ \
   __IMPOPTS__
 rc=$?
