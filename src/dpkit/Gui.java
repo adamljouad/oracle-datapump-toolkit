@@ -1144,6 +1144,13 @@ final class Gui {
             if (needSrc && !src.pronto()) { info("Sorgente: compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
             if (needTgt && !tgt.pronto()) { info("Target: compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
             final boolean confirm = chkConfirm.isSelected();
+            if (!dry && rows.size() > 1 && chkBg.isSelected()) {
+                int ch = choose("Stai eseguendo " + rows.size() + " passi con la casella \"in background\".\n\n"
+                    + "In questa modalita' ogni export/import gira sul server, ma i passi successivi li lancia questo programma: se lo chiudi, la sequenza si ferma dopo il passo in corso.\n\n"
+                    + "Per lasciarla andare da sola anche a programma chiuso usa \"Esegui in autonomia sul server\".",
+                    "Continua cosi'", "Annulla");
+                if (ch != 0) return;
+            }
             if (!dry) {
                 boolean askSrc = false, askTgt = false;
                 for (int i : rows) {
@@ -1421,7 +1428,6 @@ final class Gui {
             }
             if (steps.isEmpty()) { info("Nessun passo selezionato."); return; }
             if (!src.pronto() || !tgt.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME di sorgente e target (scheda 1)."); return; }
-            if (!src.ssh) { info("La sequenza autonoma gira sul server sorgente: imposta la connessione ssh al sorgente (scheda 1)."); return; }
             String host = getField("TGT_HOST"), sshUser = getField("SSH_USER").isEmpty() ? "oracle" : getField("SSH_USER");
             if (host.isEmpty()) { info("Manca TGT_HOST nella configurazione (scheda 2): serve al sorgente per raggiungere il target."); return; }
             if ((needSrc && pwSrc == null) || (needTgt && pwTgt == null)) {
