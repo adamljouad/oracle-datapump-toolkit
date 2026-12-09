@@ -1,7 +1,7 @@
 #!/bin/bash
 # Generato da Oracle Data Pump Toolkit. Orchestratore: esegue una sequenza di passi sul SORGENTE e, via ssh, sul TARGET,
 # staccato dal terminale (continua anche a programma chiuso). Gira sul server sorgente.
-#   _pipe.sh start <TGT_HOST> <SSH_USER> <CONF s|n> <SRC:passo|TGT:passo>...   stdin: riga 1 password sorgente, riga 2 password target
+#   _pipe.sh start <TGT_HOST> <SSH_USER> <CONF s|n> <ONERR continua|ferma> <SRC:passo|TGT:passo>...   stdin: riga 1 password sorgente, riga 2 password target
 #   _pipe.sh poll <offset>      stampa il log dal byte offset, lo stato dei passi (DPKIT_ST;passo;stato) e DPKIT_PIPE;run|codice|nessuna|interrotta;dimensione
 #   _pipe.sh check <TGT_HOST> <SSH_USER>   controllo preliminare (righe DPKIT_CHK;OK|KO;descrizione), nessuna modifica
 #   _pipe.sh stop               ferma l'orchestratore (i job Data Pump gia' partiti sul server continuano)
@@ -16,6 +16,19 @@ set_st() {
   local t; t="$(mktemp ./.st.XXXXXXXX)" || return
   { grep -v "^$1;" "$ST" 2>/dev/null; echo "$1;$2"; } > "$t"
   mv -f "$t" "$ST"
+}
+
+# passi da cui un passo dipende: se uno e' fallito, il passo viene saltato
+dep_of() {
+  case "$1" in
+    20_export.sh|25_export_extra.sh|26_export_ddl.sql) echo "10_src_directory.sh" ;;
+    40_copia.sh) echo "10_src_directory.sh 20_export.sh" ;;
+    35_tgt_tablespace.sql) echo "30_tgt_directory.sh" ;;
+    36_tgt_ddl.sh) echo "26_export_ddl.sql 40_copia.sh 30_tgt_directory.sh 35_tgt_tablespace.sql" ;;
+    50_import.sh) echo "20_export.sh 40_copia.sh 30_tgt_directory.sh 35_tgt_tablespace.sql" ;;
+    55_import_extra.sh) echo "25_export_extra.sh 40_copia.sh 30_tgt_directory.sh" ;;
+    56_tgt_grant_ruoli.sh) echo "26_export_ddl.sql 40_copia.sh 30_tgt_directory.sh" ;;
+  esac
 }
 
 case "$1" in
@@ -69,7 +82,8 @@ case "$1" in
 esac
 
 # ---- esecuzione (processo staccato)
-THOST="$1"; SSHU="$2"; CONF="$3"; shift 3
+THOST="$1"; SSHU="$2"; CONF="$3"; ONERR="$4"; shift 4
+BAD=" "; NBAD=0
 CUR=""
 trap '[ -n "$CUR" ] && set_st "$CUR" "interrotto"; echo "[sequenza interrotta]" >> "$LOG"; echo 143 > "$DONE"; exit 143' TERM INT HUP
 unset DPKIT_PW
@@ -81,6 +95,13 @@ for it in "$@"; do
     36_tgt_ddl.sh|55_import_extra.sh|56_tgt_grant_ruoli.sh)
       if [ "$CONF" != "s" ]; then set_st "$step" "saltato (conferma negata in anticipo)"; echo "==== PASSO $step: saltato ====" >> "$LOG"; continue; fi ;;
   esac
+  # dipendenze: se un passo da cui dipende e' fallito, questo non ha senso e viene saltato
+  skip=""
+  for d in $(dep_of "$step"); do case "$BAD" in *" $d "*) skip="$d"; break ;; esac; done
+  if [ -n "$skip" ]; then
+    set_st "$step" "saltato (dipende da $skip in errore)"; echo "==== PASSO $step: saltato, dipende da $skip in errore ====" >> "$LOG"
+    BAD="$BAD$step "; NBAD=$((NBAD + 1)); continue
+  fi
   CUR="$step"; set_st "$step" "in corso..."
   echo "==== PASSO $step ($side) $(date '+%H:%M:%S') ====" >> "$LOG"
   OUT="$(mktemp ./.out.XXXXXXXX)"
@@ -92,12 +113,21 @@ for it in "$@"; do
   cat "$OUT" >> "$LOG"
   n="$(grep -o 'completed with [0-9]* error' "$OUT" | tail -1 | grep -o '[0-9]*')"
   rm -f "$OUT"
+  if [ "$rc" -eq 5 ]; then rc=0; [ -n "$n" ] || n="alcuni"; fi        # Data Pump: terminato con errori non fatali
   if [ "$rc" -ne 0 ]; then
-    set_st "$step" "ERRORE $rc"; echo "[il passo $step e' terminato con codice $rc: sequenza interrotta]" >> "$LOG"
+    set_st "$step" "ERRORE $rc"
+    if [ "$ONERR" = "continua" ]; then
+      echo "[il passo $step e' terminato con codice $rc: proseguo con i passi che non ne dipendono]" >> "$LOG"
+      BAD="$BAD$step "; NBAD=$((NBAD + 1)); CUR=""; continue
+    fi
+    echo "[il passo $step e' terminato con codice $rc: sequenza interrotta]" >> "$LOG"
     CUR=""; echo "$rc" > "$DONE"; exit "$rc"
   fi
   if [ -n "$n" ]; then set_st "$step" "CON $n errori"; else set_st "$step" "OK"; fi
   CUR=""
 done
-echo "[sequenza completata $(date '+%d/%m/%Y %H:%M:%S')]" >> "$LOG"
-echo 0 > "$DONE"
+if [ "$NBAD" -gt 0 ]; then
+  echo "[sequenza finita $(date '+%d/%m/%Y %H:%M:%S'): $NBAD passi in errore o saltati]" >> "$LOG"; echo 1 > "$DONE"
+else
+  echo "[sequenza completata $(date '+%d/%m/%Y %H:%M:%S')]" >> "$LOG"; echo 0 > "$DONE"
+fi

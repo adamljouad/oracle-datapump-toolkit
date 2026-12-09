@@ -1,5 +1,5 @@
 -- SORGENTE: sqlplus / as sysdba @26_export_ddl.sql
--- Scrive in __DP_PATH__ il DDL di profili, ruoli, utenti e grant dei ruoli (40_copia.sh lo porta sul target).
+-- Scrive in __DP_PATH__ il DDL di profili, ruoli (solo quelli usati dagli schemi, o tutti con ROLES_SCOPE=tutti), utenti e grant dei ruoli (40_copia.sh lo porta sul target).
 -- I file degli utenti contengono gli hash delle password: cancellarli a fine lavoro.
 set long 1000000 longchunksize 1000000 pagesize 0 linesize 300 trimspool on feedback off heading off verify off echo off define off
 exec dbms_metadata.set_transform_param(dbms_metadata.session_transform,'SQLTERMINATOR',true);
@@ -11,7 +11,7 @@ select dbms_metadata.get_ddl('PROFILE', profile)
 spool off
 
 spool __DP_PATH__/ddl___DUMP___02_ruoli.sql
-select dbms_metadata.get_ddl('ROLE', role) from dba_roles where oracle_maintained = 'N';
+select dbms_metadata.get_ddl('ROLE', role) from dba_roles where oracle_maintained = 'N' and __ROLEFILT__;
 spool off
 
 spool __DP_PATH__/ddl___DUMP___03_utenti.sql
@@ -28,11 +28,11 @@ spool off
 
 spool __DP_PATH__/ddl___DUMP___04_grant_ruoli.sql
 select dbms_metadata.get_granted_ddl('SYSTEM_GRANT', role) from dba_roles r
- where oracle_maintained = 'N' and exists (select 1 from dba_sys_privs where grantee = r.role);
+ where oracle_maintained = 'N' and __ROLEFILT__ and exists (select 1 from dba_sys_privs where grantee = r.role);
 select dbms_metadata.get_granted_ddl('ROLE_GRANT', role) from dba_roles r
- where oracle_maintained = 'N' and exists (select 1 from dba_role_privs where grantee = r.role);
+ where oracle_maintained = 'N' and __ROLEFILT__ and exists (select 1 from dba_role_privs where grantee = r.role);
 select dbms_metadata.get_granted_ddl('OBJECT_GRANT', role) from dba_roles r
- where oracle_maintained = 'N' and exists (select 1 from dba_tab_privs where grantee = r.role);
+ where oracle_maintained = 'N' and __ROLEFILT__ and exists (select 1 from dba_tab_privs where grantee = r.role);
 select dbms_metadata.get_granted_ddl('OBJECT_GRANT', username) from dba_users u
  where username in (__SCHEMA_IN__) and exists (select 1 from dba_tab_privs where grantee = u.username and owner not in (__SCHEMA_IN__));
 spool off

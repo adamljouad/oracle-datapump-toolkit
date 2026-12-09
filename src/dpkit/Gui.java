@@ -133,6 +133,7 @@ final class Gui {
             new Def("COMPRESSION", "Compressione", "all richiede Advanced Compression", "none", "none", "metadata_only", "all"),
             new Def("EXCLUDE_STATS", "Escludi statistiche", "", "yes", "yes", "no"),
             new Def("CONTENT", "Contenuto", "", "all", "all", "metadata_only", "data_only"),
+            new Def("ROLES_SCOPE", "Ruoli da portare", "utenti = solo quelli usati dagli schemi; tutti = tutti i ruoli custom", "utenti", "utenti", "tutti"),
             new Def("INCLUDE_DDL", "Profili, ruoli, utenti e loro grant (DDL)", "ricrea utenti con password, quote e grant dei ruoli (ignorato con i remap)", "yes", "yes", "no"),
             new Def("INCLUDE_EXTRA", "Ruoli, profili, db link", "esporta e importa anche questi", "yes", "yes", "no"),
             new Def("TABLE_EXISTS_ACTION", "Se la tabella esiste", "", "skip", "skip", "append", "truncate", "replace"),
@@ -265,6 +266,7 @@ final class Gui {
         volatile boolean capturing;
         char[] pwSrc, pwTgt;                       // password Data Pump: solo in memoria, mai su file ne' nel log
         volatile String curSide = "";
+        final JCheckBox chkKeepGoing = new JCheckBox("Sequenza autonoma: prosegui anche dopo errori (salta solo i passi che ne dipendono)", true);
         final JCheckBox chkBg = new JCheckBox("Export/import in background sul server", true);
         int pollSeconds = Integer.getInteger("dpkit.poll", 15);
         final JCheckBox chkAdv = new JCheckBox("Mostra opzioni avanzate");
@@ -696,8 +698,9 @@ final class Gui {
         static String errorText(String out) {
             List<String> e = ErrorScan.errors(out);
             StringBuilder b = new StringBuilder();
+            if (!e.isEmpty()) b.append(ErrorScan.classify(out)).append('\n');
             if (e.isEmpty()) b.append("(nessuna riga di errore riconosciuta: sotto l'ultima parte dell'output)\n");
-            else { b.append("RIGHE DI ERRORE (").append(e.size()).append("):\n"); for (String x : e) b.append("  ").append(x).append('\n'); }
+            else { b.append("TUTTE LE RIGHE DI ERRORE (").append(e.size()).append("):\n"); for (String x : e) b.append("  ").append(x).append('\n'); }
             b.append("\n---- ultime righe dell'output ----\n").append(ErrorScan.tail(out, 40)).append('\n');
             return b.toString();
         }
@@ -1118,7 +1121,7 @@ final class Gui {
             JPanel b2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             b.add(run); b.add(autoBtn); b.add(dry); b.add(credBtn); b.add(credLbl);
             JPanel opts = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-            opts.add(chkConfirm); opts.add(chkBg);
+            opts.add(chkConfirm); opts.add(chkBg); opts.add(chkKeepGoing);
             b2.add(all); b2.add(none); b2.add(folder); b2.add(errBtn);
             JPanel jb = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             jb.setBorder(BorderFactory.createTitledBorder("Job Data Pump sul server"));
@@ -1440,11 +1443,12 @@ final class Gui {
                 if (c == 2 || c < 0) return;
                 conf = c == 0 ? "s" : "n";
             }
-            if (choose("Avvio sul server sorgente " + src.descrizione() + " una sequenza di " + steps.size() + " passi.\n\nContinua anche se chiudi il programma o perdi la connessione. Si ferma al primo errore.\n"
+            if (choose("Avvio sul server sorgente " + src.descrizione() + " una sequenza di " + steps.size() + " passi.\n\nContinua anche se chiudi il programma o perdi la connessione. " + (chkKeepGoing.isSelected() ? "Prosegue anche dopo errori, saltando solo i passi che dipendono da quello fallito." : "Si ferma al primo errore.") + "\n"
                 + "Le password vanno al server una volta, restano solo in memoria del processo e non finiscono in log.\n\nPer tornare: scheda Lavori, \"Apri e continua\".", "Avvia", "Annulla") != 0) return;
             final Conn cs = copy(src), ct = copy(tgt);
             final String fconf = conf, fhost = host, fuser = sshUser, sp = pwSrc == null ? "" : new String(pwSrc), tp = pwTgt == null ? "" : new String(pwTgt);
             final List<String> fsteps = steps;
+            final boolean fkeep = chkKeepGoing.isSelected();
             async("Sequenza autonoma", new Runnable() { public void run() {
                 if (!ensurePrepared(cs, "SRC") || !ensurePrepared(ct, "TGT")) { append("Copia del kit non riuscita: sequenza non avviata.\n"); return; }
                 // controllo preliminare dal sorgente: ssh verso il target, kit e binari Oracle
@@ -1465,7 +1469,7 @@ final class Gui {
                     if (cc != 1) { append("Avvio annullato dopo il controllo preliminare.\n"); return; }
                 }
                 List<String> args = new ArrayList<String>();
-                args.add("start"); args.add(fhost); args.add(fuser); args.add(fconf); args.addAll(fsteps);
+                args.add("start"); args.add(fhost); args.add(fuser); args.add(fconf); args.add(fkeep ? "continua" : "ferma"); args.addAll(fsteps);
                 int[] rc = new int[1];
                 String out = session.capture(Session.pipeCommand(cs, kitDir, kit.dir, args), kitDir, sp + "\n" + tp, rc);
                 if (out.contains("GIA_IN_CORSO")) { append("Una sequenza e' gia' in corso sul server: mi aggancio.\n"); }
@@ -1521,7 +1525,7 @@ final class Gui {
                         if (stt.equals("nessuna") || stt.equals("interrotta")) append("\n[la sequenza non risulta in esecuzione sul server: " + stt + "]\n");
                         else append("\n==== sequenza finita con codice " + stt + "\n");
                         collectPipeErrors(all.toString());
-                        doneMsg = stt.equals("0") ? "Sequenza completata" : "Sequenza terminata con errori: doppio clic sul passo per i dettagli";
+                        doneMsg = stt.equals("0") ? "Sequenza completata" : "Sequenza finita con passi in errore o saltati: doppio clic sul passo per i dettagli";
                         refreshJobs();
                         return;
                     }

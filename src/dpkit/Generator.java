@@ -137,6 +137,7 @@ public final class Generator {
         String content = g(C, "CONTENT", "all");
         String incExtra = g(C, "INCLUDE_EXTRA", "yes");
         String incDdl = g(C, "INCLUDE_DDL", "yes");
+        String rolesScope = g(C, "ROLES_SCOPE", "utenti");
         String tea = g(C, "TABLE_EXISTS_ACTION", "skip");
         String disarch = g(C, "DISABLE_ARCHIVE_LOGGING", "no");
         String tver = g(C, "TGT_VERSION", "");
@@ -201,7 +202,7 @@ public final class Generator {
         expo.add("logtime=all"); expo.add("metrics=yes");
         if (!extraExp.isEmpty()) expo.add(extraExp);
 
-        List<String> exto = new ArrayList<String>(Arrays.asList("full=y", "content=metadata_only", "include=ROLE,PROFILE,DB_LINK",
+        List<String> exto = new ArrayList<String>(Arrays.asList("full=y", "content=metadata_only", ddlOn ? "include=PROFILE,DB_LINK" : "include=ROLE,PROFILE,DB_LINK",
             "directory=" + dpDir, "dumpfile=extra_" + dump + ".dmp", "logfile=exp_extra_" + dump + ".log"));
         if (srcRac.equals("TRUE")) exto.add("cluster=n");
         if (encr.equals("yes")) { exto.add("encryption=all"); exto.add("encryption_pwd_prompt=yes"); }
@@ -275,6 +276,7 @@ public final class Generator {
         T.put("__EXPOPTS__", joinOpts(expo)); T.put("__EXTOPTS__", joinOpts(exto)); T.put("__IMPOPTS__", joinOpts(impo));
         T.put("__COPYFILES__", ddlOn ? " ddl___DUMP___*.sql".replace("___DUMP___", "_" + dump + "_") : "");
         T.put("__ROLESECT__", ddlOn ? ROLESECT : "");
+        T.put("__ROLEFILT__", roleFilter(schemaIn, rolesScope));
         T.put("__SCNBLOCK__", scnBlock); T.put("__TS_BLOCKS__", tsBlocks); T.put("__DROPS__", dr.toString());
 
         // ================================================================ SORGENTE
@@ -307,7 +309,7 @@ public final class Generator {
         for (String v : new String[] {"src", "tgt"}) {
             Map<String, String> T2 = new LinkedHashMap<String, String>(T);
             T2.put("__LIST__", v.equals("src") ? schemaIn : tgtIn);
-            T2.put("__ROLESECT__", ddlOn ? ROLESECT.replace("__LIST__", v.equals("src") ? schemaIn : tgtIn) : "");
+            T2.put("__ROLESECT__", ddlOn ? ROLESECT.replace("__RF__", roleFilter(v.equals("src") ? schemaIn : tgtIn, rolesScope)).replace("__LIST__", v.equals("src") ? schemaIn : tgtIn) : "");
             T2.put("__SFX__", v);
             emit(kit, T2, "63_struttura_" + v + ".sql", false, "63_struttura.sql");
             emit(kit, T2, "64_hash_" + v + ".sql", false, "64_hash.sql");
@@ -367,11 +369,18 @@ public final class Generator {
     }
 
     /** Sezioni in piu' di 63_struttura: ruoli custom, loro grant e limiti dei profili. */
+    /** Condizione SQL sui ruoli custom: "utenti" = solo quelli usati dagli schemi (assegnati, anche a catena tra ruoli, o con grant su oggetti degli schemi); "tutti" = tutti i custom. */
+    static String roleFilter(String list, String scope) {
+        if (!"utenti".equals(scope)) return "1=1";
+        return "role in (select granted_role from dba_role_privs start with grantee in (" + list + ") connect by nocycle prior granted_role = grantee "
+            + "union select grantee from dba_tab_privs where owner in (" + list + "))";
+    }
+
     private static final String ROLESECT =
-        "select 'ROLEDEF;'||role||';'||password_required from dba_roles where oracle_maintained = 'N';\n"
-      + "select 'RSYS;'||grantee||';'||privilege||';'||admin_option from dba_sys_privs where grantee in (select role from dba_roles where oracle_maintained = 'N');\n"
-      + "select 'RROLE;'||grantee||';'||granted_role||';'||admin_option from dba_role_privs where grantee in (select role from dba_roles where oracle_maintained = 'N');\n"
-      + "select 'ROBJ;'||grantee||';'||owner||'.'||table_name||';'||privilege||';'||grantable from dba_tab_privs where grantee in (select role from dba_roles where oracle_maintained = 'N');\n"
+        "select 'ROLEDEF;'||role||';'||password_required from dba_roles where oracle_maintained = 'N' and __RF__;\n"
+      + "select 'RSYS;'||grantee||';'||privilege||';'||admin_option from dba_sys_privs where grantee in (select role from dba_roles where oracle_maintained = 'N' and __RF__);\n"
+      + "select 'RROLE;'||grantee||';'||granted_role||';'||admin_option from dba_role_privs where grantee in (select role from dba_roles where oracle_maintained = 'N' and __RF__);\n"
+      + "select 'ROBJ;'||grantee||';'||owner||'.'||table_name||';'||privilege||';'||grantable from dba_tab_privs where grantee in (select role from dba_roles where oracle_maintained = 'N' and __RF__);\n"
       + "select 'PROF;'||profile||';'||resource_name||';'||limit from dba_profiles where profile in (select profile from dba_users where username in (__LIST__));\n";
 
     private static void emit(Kit kit, Map<String, String> vals, String outName, boolean exec, String tplName) {
