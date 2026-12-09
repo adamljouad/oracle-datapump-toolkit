@@ -232,7 +232,9 @@ public final class Generator {
         StringBuilder ts = new StringBuilder();
         for (String item : words(tsList)) {
             String name = item.contains(":") ? item.substring(0, item.indexOf(':')) : item;
-            String mbS = item.substring(item.lastIndexOf(':') + 1);
+            String[] parts = item.split(":");
+            boolean temp = parts.length > 2 && parts[2].equalsIgnoreCase("T");
+            String mbS = parts.length > 1 ? parts[1] : "";
             long mb = mbS.matches("[0-9]+") ? Long.parseLong(mbS) : 0;
             String tn = RT.containsKey(name) ? RT.get(name) : name;
             long need = mb * 13 / 10;
@@ -240,19 +242,20 @@ public final class Generator {
             long max = mb * 3; if (max < 1024) max = 1024;
             String low = tn.toLowerCase();
             String clause;
+            String fileKw = temp ? "tempfile" : "datafile";
             if (!dfDir.isEmpty() && dfDir.startsWith("+"))
-                clause = "datafile ''" + dfDir + "'' size " + size + "M autoextend on next 50M maxsize " + max + "M";
+                clause = fileKw + " ''" + dfDir + "'' size " + size + "M autoextend on next 50M maxsize " + max + "M";
             else if (!dfDir.isEmpty())
-                clause = "datafile ''" + dfDir + "/" + low + "_01.dbf'' size " + size + "M autoextend on next 50M maxsize " + max + "M";
+                clause = fileKw + " ''" + dfDir + "/" + low + "_01.dbf'' size " + size + "M autoextend on next 50M maxsize " + max + "M";
             else
-                clause = "datafile size " + size + "M autoextend on next 50M maxsize " + max + "M";
+                clause = fileKw + " size " + size + "M autoextend on next 50M maxsize " + max + "M";
             ts.append("declare n number; cap number;\nbegin\n")
               .append("  select count(*) into n from dba_tablespaces where tablespace_name = '").append(tn).append("';\n")
               .append("  if n = 0 then\n")
-              .append("    execute immediate 'create tablespace ").append(tn).append(' ').append(clause).append("';\n")
+              .append("    execute immediate 'create ").append(temp ? "temporary " : "").append("tablespace ").append(tn).append(' ').append(clause).append("';\n")
               .append("    dbms_output.put_line('creato:      ").append(tn).append("');\n")
               .append("  else\n")
-              .append("    select nvl(sum(greatest(bytes, maxbytes))/1048576, 0) into cap from dba_data_files where tablespace_name = '").append(tn).append("';\n")
+              .append("    select nvl(sum(greatest(bytes, maxbytes))/1048576, 0) into cap from ").append(temp ? "dba_temp_files" : "dba_data_files").append(" where tablespace_name = '").append(tn).append("';\n")
               .append("    dbms_output.put_line('esiste gia:  ").append(tn).append(" (capacita max ' || round(cap) || ' MB, necessari circa ").append(need).append(" MB)');\n")
               .append("    if cap < ").append(need).append(" then dbms_output.put_line('   >>> ATTENZIONE: spazio insufficiente in ").append(tn).append("'); end if;\n")
               .append("  end if;\nend;\n/\n");

@@ -21,6 +21,8 @@ public final class ImportSummary {
 
     private static final Map<String, String> HINTS = new LinkedHashMap<String, String>();
     static {
+        HINTS.put("ORA-00959", "tablespace mancante sul target (anche TEMPORARY): crealo e rilancia l'import. Causa principale: gli altri errori a cascata (utenti, tabelle, grant) ne derivano");
+        HINTS.put("ORA-31625", "lo schema non esiste sul target perche' la sua creazione e' fallita: guarda il primo errore ORA-39083 sull'utente");
         HINTS.put("ORA-01920", "utente già presente: normale se rilanci il DDL");
         HINTS.put("ORA-01921", "ruolo già presente: normale se rilanci il DDL");
         HINTS.put("ORA-02379", "profilo già presente: normale se rilanci il DDL");

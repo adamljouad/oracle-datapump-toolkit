@@ -3,6 +3,9 @@
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
 
+## Correzione 2.5.1
+- **Tablespace temporanei**: la raccolta (`TS_LIST`) ora include anche i tablespace TEMPORARY degli utenti (formato `NOME:MB:T`) e quelli con sola quota. Il passo 35 li crea con `create temporary tablespace ... tempfile`. Prima mancavano e l'import falliva con ORA-00959 sugli utenti, con centinaia di errori a cascata. Il riepilogo segnala ORA-00959 come causa principale.
+
 ## Novita' 2.5.0
 - **Scheda Lavori**: elenco di tutti i kit nella cartella di lavoro, con stato (passi OK, con errori, IN BACKGROUND). Chiudi il programma quando vuoi: riaprilo, scegli il lavoro e "Apri e continua" ripristina i passi gia' fatti e ti riaggancia al job in background.
 - Stato dei passi salvato nel kit (`stato_passi.txt`).

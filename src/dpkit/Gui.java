@@ -120,7 +120,7 @@ final class Gui {
             new Def("SCN", "SCN", "indicativo: 20_export riprende quello fresco", ""),
         }},
         {"Tablespace sul target", new Def[] {
-            new Def("TS_LIST", "Tablespace (NOME:MB)", "ricavati dal sorgente; vuoto = nessuno da creare", ""),
+            new Def("TS_LIST", "Tablespace (NOME:MB)", "NOME:MB, temporanei NOME:MB:T; ricavati dal sorgente; vuoto = nessuno da creare", ""),
             new Def("TGT_DF_DIR", "Cartella dei datafile", "vuoto = OMF; per ASM senza OMF: +DISKGROUP", ""),
         }},
         {"Opzioni", new Def[] {

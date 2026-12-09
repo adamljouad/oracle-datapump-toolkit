@@ -155,19 +155,23 @@ else
 fi
 
 # ---------------------------------------------------------------- tablespace da ricreare (solo sorgente)
-# elenco NOME:MB dei tablespace usati dagli schemi, compresi i tablespace di default degli utenti
+# elenco NOME:MB dei tablespace usati dagli schemi: segmenti, default, quote e TEMPORANEI (NOME:MB:T)
 IN=""
 TS_LIST=""
 if [ "$MODE" = "src" ] && [ -n "$SCHEMI" ]; then
   IN="'$(echo "$SCHEMI" | sed "s/,/','/g")'"
   TS_LIST=$({ echo "define SCH=\"$IN\""; cat <<'EOSQL'
 set pagesize 0 feedback off heading off verify off trimspool on linesize 4000 echo off
-select listagg(tablespace_name||':'||mb, ',') within group (order by tablespace_name)
-  from (select tablespace_name, sum(mb) mb
-          from (select tablespace_name, ceil(sum(bytes)/1048576) mb
+select listagg(tablespace_name||':'||mb||decode(t, 'Y', ':T', ''), ',') within group (order by tablespace_name)
+  from (select tablespace_name, sum(mb) mb, max(t) t
+          from (select tablespace_name, ceil(sum(bytes)/1048576) mb, 'N' t
                   from dba_segments where owner in (&SCH) group by tablespace_name
                 union all
-                select default_tablespace, 0 from dba_users where username in (&SCH))
+                select default_tablespace, 0, 'N' from dba_users where username in (&SCH)
+                union all
+                select temporary_tablespace, 0, 'Y' from dba_users where username in (&SCH) and temporary_tablespace is not null
+                union all
+                select tablespace_name, 0, 'N' from dba_ts_quotas where username in (&SCH))
          group by tablespace_name);
 exit
 EOSQL
