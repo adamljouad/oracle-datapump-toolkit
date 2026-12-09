@@ -424,6 +424,7 @@ final class Gui {
                 String last = "";
                 for (Map.Entry<String, String> e : st.entrySet()) last = e.getKey() + ": " + e.getValue();
                 String sum = st.isEmpty() ? "mai eseguito" : ks.summary(0) + "   (ultimo: " + last + ")";
+                if (new File(d, "pipe_attivo.txt").isFile()) sum = "SEQUENZA AUTONOMA SUL SERVER (IN BACKGROUND)  " + sum;
                 if (d.equals(kitDir)) sum = "[aperto]  " + sum;
                 rows.add(new Object[] {d.getName(), df.format(new java.util.Date(lastActivity(d))), sum});
                 jobDirs.add(d);
@@ -450,6 +451,10 @@ final class Gui {
             if (!loadKit(jobDirs.get(r))) return;
             tabs.setSelectedIndex(3);
             List<String> bgl = readBg();
+            if (pipeMarker().isFile()) {
+                if (followBgNow || choose("In questo lavoro c'e' una sequenza autonoma avviata sul server.\nVuoi riprendere a seguirla?", "Si', segui", "No, piu' tardi") == 0) followPipeAsync();
+                return;
+            }
             boolean pending = false;
             for (String v : new KitState(kitDir).load().values()) if (v.contains("background")) pending = true;
             if (followBgNow && !bgl.isEmpty()) doFollow();
@@ -466,7 +471,8 @@ final class Gui {
                     Steps.Step x = model.steps.get(i);
                     String v = st.get(x.file);
                     if (v == null) continue;
-                    if (v.startsWith("in corso") || v.contains("background")) {
+                    if (v.startsWith("in corso") && pipeMarker().isFile()) v = "in corso (sequenza sul server)";
+                    else if (v.startsWith("in corso") || v.contains("background")) {
                         boolean inBg = false;
                         for (String e : bgl) if (e.startsWith(x.file + ";")) inBg = true;
                         v = inBg ? "in background sul server" : "interrotto (programma chiuso)";
@@ -1095,6 +1101,11 @@ final class Gui {
             attachBtn.setToolTipText("Si riaggancia a un job che gira sul server (dopo una disconnessione)");
             jobsBtn.addActionListener(e -> doJobs());
             attachBtn.addActionListener(e -> doAttach());
+            JButton autoBtn = action("Esegui in autonomia sul server"), stopPipeBtn = action("Ferma sequenza");
+            autoBtn.setToolTipText("Avvia l'intera sequenza sul server sorgente: continua anche se chiudi il programma. Poi riapri il lavoro dalla scheda Lavori.");
+            stopPipeBtn.setToolTipText("Ferma la sequenza autonoma sul server (i job Data Pump gia' partiti continuano: vedi Stato job)");
+            autoBtn.addActionListener(e -> doAutonomous());
+            stopPipeBtn.addActionListener(e -> doStopPipe());
             JButton credBtn = new JButton("Utenti e password..."), followBtn = action("Segui background"), errBtn = new JButton("Errori");
             credBtn.setToolTipText("Imposta utente e password Data Pump di sorgente e target una volta sola: restano in memoria");
             followBtn.setToolTipText("Riprende a seguire un export/import lanciato in background sul server");
@@ -1105,13 +1116,13 @@ final class Gui {
             errBtn.addActionListener(e -> showErrors(-1));
             refreshCred();
             JPanel b2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-            b.add(run); b.add(dry); b.add(credBtn); b.add(credLbl);
+            b.add(run); b.add(autoBtn); b.add(dry); b.add(credBtn); b.add(credLbl);
             JPanel opts = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             opts.add(chkConfirm); opts.add(chkBg);
             b2.add(all); b2.add(none); b2.add(folder); b2.add(errBtn);
             JPanel jb = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             jb.setBorder(BorderFactory.createTitledBorder("Job Data Pump sul server"));
-            jb.add(jobsBtn); jb.add(attachBtn); jb.add(followBtn);
+            jb.add(jobsBtn); jb.add(attachBtn); jb.add(followBtn); jb.add(stopPipeBtn);
             JPanel bars = new JPanel(new BorderLayout(0, 2));
             JPanel top3 = new JPanel(new GridLayout(3, 1, 0, 2));
             top3.add(b); top3.add(opts); top3.add(b2);
@@ -1356,6 +1367,7 @@ final class Gui {
 
         void doFollow() {
             if (kit == null) { info("Genera prima il kit (scheda 2)."); return; }
+            if (pipeMarker().isFile()) { followPipeAsync(); return; }
             final List<String> ent = readBg();
             if (ent.isEmpty()) { info("Nessun passo e' stato avviato in background da questo kit."); return; }
             srcForm.read(src); tgtForm.read(tgt); saveSettings();
@@ -1380,6 +1392,150 @@ final class Gui {
                 int rc = (Integer) r[0];
                 if (rc == -9) { setStatus(row, "in background sul server"); append("\nSmesso di seguire: il job continua sul server.\n"); return; }
                 setStatus(row, dpStatus(rc, (String) r[1], rc == 0 ? "OK" : "ERRORE " + rc));
+            }});
+        }
+
+        // ---------------------------------------------------------------- sequenza autonoma sul server
+
+        File pipeMarker() { return new File(kitDir, "pipe_attivo.txt"); }
+
+        static final java.util.regex.Pattern PIPE_NEEDS_SRC = java.util.regex.Pattern.compile("(20_export|25_export_extra)\\.sh");
+        static final java.util.regex.Pattern PIPE_NEEDS_TGT = java.util.regex.Pattern.compile("(50_import|55_import_extra)\\.sh");
+
+        void doAutonomous() {
+            if (kit == null) { info("Genera prima il kit (scheda 2)."); return; }
+            srcForm.read(src); tgtForm.read(tgt); saveSettings();
+            if (pipeMarker().isFile()) { info("C'e' gia' una sequenza autonoma avviata per questo lavoro: usa \"Segui background\" per seguirla o \"Ferma sequenza\"."); return; }
+            final List<String> steps = new ArrayList<String>();
+            boolean needSrc = false, needTgt = false, confirmSteps = false;
+            final List<Integer> rows = new ArrayList<Integer>();
+            for (int i = 0; i < model.steps.size(); i++) {
+                if (!model.on.get(i)) continue;
+                Steps.Step st = model.steps.get(i);
+                if (st.isCompare()) continue;                            // i confronti li fa il programma, a fine sequenza
+                if (st.file.equals("25_tgt_dblink.sql")) { info("Il passo " + st.file + " chiede una password sul momento: non e' adatto alla sequenza autonoma. Toglilo dalla selezione."); return; }
+                steps.add(st.side + ":" + st.file); rows.add(i);
+                if (PIPE_NEEDS_SRC.matcher(st.file).matches()) needSrc = true;
+                if (PIPE_NEEDS_TGT.matcher(st.file).matches()) needTgt = true;
+                if (st.file.matches("(36_tgt_ddl|55_import_extra|56_tgt_grant_ruoli)\\.sh")) confirmSteps = true;
+            }
+            if (steps.isEmpty()) { info("Nessun passo selezionato."); return; }
+            if (!src.pronto() || !tgt.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME di sorgente e target (scheda 1)."); return; }
+            if (!src.ssh) { info("La sequenza autonoma gira sul server sorgente: imposta la connessione ssh al sorgente (scheda 1)."); return; }
+            String host = getField("TGT_HOST"), sshUser = getField("SSH_USER").isEmpty() ? "oracle" : getField("SSH_USER");
+            if (host.isEmpty()) { info("Manca TGT_HOST nella configurazione (scheda 2): serve al sorgente per raggiungere il target."); return; }
+            if ((needSrc && pwSrc == null) || (needTgt && pwTgt == null)) {
+                credentialsDialog(true, true);
+                if ((needSrc && pwSrc == null) || (needTgt && pwTgt == null)) { info("Servono le password Data Pump: la sequenza autonoma non puo' chiederle mentre gira."); return; }
+            }
+            String conf = "s";
+            if (confirmSteps) {
+                int c = choose("Nella selezione ci sono passi che di solito chiedono conferma (DDL di profili/ruoli/utenti, grant, import extra).\nIn autonomia non c'e' nessuno che risponde: li applico?", "Applica", "Salta questi passi", "Annulla");
+                if (c == 2 || c < 0) return;
+                conf = c == 0 ? "s" : "n";
+            }
+            if (choose("Avvio sul server sorgente " + src.descrizione() + " una sequenza di " + steps.size() + " passi.\n\nContinua anche se chiudi il programma o perdi la connessione. Si ferma al primo errore.\n"
+                + "Le password vanno al server una volta, restano solo in memoria del processo e non finiscono in log.\n\nPer tornare: scheda Lavori, \"Apri e continua\".", "Avvia", "Annulla") != 0) return;
+            final Conn cs = copy(src), ct = copy(tgt);
+            final String fconf = conf, fhost = host, fuser = sshUser, sp = pwSrc == null ? "" : new String(pwSrc), tp = pwTgt == null ? "" : new String(pwTgt);
+            final List<String> fsteps = steps;
+            async("Sequenza autonoma", new Runnable() { public void run() {
+                if (!ensurePrepared(cs, "SRC") || !ensurePrepared(ct, "TGT")) { append("Copia del kit non riuscita: sequenza non avviata.\n"); return; }
+                List<String> args = new ArrayList<String>();
+                args.add("start"); args.add(fhost); args.add(fuser); args.add(fconf); args.addAll(fsteps);
+                int[] rc = new int[1];
+                String out = session.capture(Session.pipeCommand(cs, kitDir, kit.dir, args), kitDir, sp + "\n" + tp, rc);
+                if (out.contains("GIA_IN_CORSO")) { append("Una sequenza e' gia' in corso sul server: mi aggancio.\n"); }
+                else if (rc[0] != 0 || !out.contains("AVVIATA")) { append(out + "\nAvvio non riuscito (codice " + rc[0] + ").\n"); return; }
+                else append("Sequenza avviata sul server sorgente. " + out.trim() + "\n");
+                try { Env.writeText(pipeMarker().toPath(), new java.util.Date() + "\n"); } catch (IOException ignored) { }
+                for (int r : rows) setStatus(r, "in coda (server)");
+                refreshJobs();
+                followPipe(cs);
+            }});
+        }
+
+        void followPipeAsync() {
+            srcForm.read(src); saveSettings();
+            final Conn cs = copy(src);
+            if (!cs.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME del sorgente (scheda 1)."); return; }
+            async("Segui sequenza autonoma", new Runnable() { public void run() { followPipe(cs); } });
+        }
+
+        /** Segue la sequenza autonoma: aggiorna lo stato dei passi dal server e mostra il log. Annulla = smetto di seguire. */
+        void followPipe(Conn cs) {
+            long off = 0;
+            StringBuilder all = new StringBuilder();
+            Map<String, String> last = new java.util.HashMap<String, String>();
+            int fails = 0;
+            append("\n==== Seguo la sequenza autonoma sul server ogni " + pollSeconds + " s. Annulla = smetto di seguire: la sequenza continua.\n");
+            while (true) {
+                int[] rc = new int[1];
+                String out = session.capture(Session.pipeCommand(cs, kitDir, kit.dir, java.util.Arrays.asList("poll", String.valueOf(off))), kitDir, null, rc);
+                if (session.isCancelled()) { append("\nSmesso di seguire: la sequenza continua sul server (Segui background per riprendere).\n"); return; }
+                int k = out.lastIndexOf("DPKIT_PIPE;");
+                if (k < 0) { if (fails++ % 5 == 0) append("(server non raggiungibile, riprovo: la sequenza non e' toccata)\n"); }
+                else {
+                    fails = 0;
+                    String[] m = out.substring(k).trim().split(";");
+                    StringBuilder text = new StringBuilder();
+                    for (String line : out.substring(0, k).split("\\r?\\n", -1)) {
+                        if (line.startsWith("DPKIT_ST;")) {
+                            String[] p = line.split(";", 3);
+                            if (p.length == 3 && !p[2].equals(last.get(p[1]))) {
+                                last.put(p[1], p[2]);
+                                for (int i = 0; i < model.steps.size(); i++) if (model.steps.get(i).file.equals(p[1])) setStatus(i, p[2]);
+                            }
+                        } else text.append(line).append('\n');
+                    }
+                    String t = text.toString();
+                    if (t.endsWith("\n\n")) t = t.substring(0, t.length() - 1);
+                    if (!t.trim().isEmpty()) { all.append(t); append(t); }
+                    if (m.length >= 3) try { off = Long.parseLong(m[2].trim()); } catch (NumberFormatException e) { /* resta l'offset */ }
+                    String stt = m.length >= 2 ? m[1].trim() : "run";
+                    if (!stt.equals("run")) {
+                        pipeMarker().delete();
+                        if (stt.equals("nessuna") || stt.equals("interrotta")) append("\n[la sequenza non risulta in esecuzione sul server: " + stt + "]\n");
+                        else append("\n==== sequenza finita con codice " + stt + "\n");
+                        collectPipeErrors(all.toString());
+                        doneMsg = stt.equals("0") ? "Sequenza completata" : "Sequenza terminata con errori: doppio clic sul passo per i dettagli";
+                        refreshJobs();
+                        return;
+                    }
+                }
+                for (int i = 0; i < pollSeconds * 2 && !session.isCancelled(); i++) {
+                    try { Thread.sleep(500); } catch (InterruptedException e) { return; }
+                }
+                if (session.isCancelled()) { append("\nSmesso di seguire: la sequenza continua sul server.\n"); return; }
+            }
+        }
+
+        /** Divide il log della sequenza per passo (righe "==== PASSO x") e memorizza gli errori dei passi non riusciti. */
+        void collectPipeErrors(String log) {
+            String[] parts = log.split("(?m)^==== PASSO ");
+            Map<String, String> saved = new KitState(kitDir).load();
+            for (String part : parts) {
+                int sp = part.indexOf(' ');
+                if (sp <= 0) continue;
+                String file = part.substring(0, sp);
+                String v = saved.get(file);
+                if (v == null || !(v.startsWith("ERRORE") || v.startsWith("CON "))) continue;
+                for (int i = 0; i < model.steps.size(); i++) if (model.steps.get(i).file.equals(file)) stepErrors.put(i, errorText(part));
+            }
+        }
+
+        void doStopPipe() {
+            if (kit == null) { info("Apri prima un lavoro."); return; }
+            srcForm.read(src); saveSettings();
+            final Conn cs = copy(src);
+            if (!cs.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME del sorgente (scheda 1)."); return; }
+            if (choose("Fermo la sequenza autonoma sul server?\nI job Data Pump gia' partiti continuano: li gestisci con Stato job / Riaggancia.", "Ferma", "Annulla") != 0) return;
+            async("Ferma sequenza", new Runnable() { public void run() {
+                int[] rc = new int[1];
+                String out = session.capture(Session.pipeCommand(cs, kitDir, kit.dir, java.util.Arrays.asList("stop")), kitDir, null, rc);
+                append(out.contains("FERMATA") ? "Sequenza fermata sul server.\n" : "Nessuna sequenza in corso sul server.\n");
+                pipeMarker().delete();
+                refreshJobs();
             }});
         }
 

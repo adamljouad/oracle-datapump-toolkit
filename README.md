@@ -3,6 +3,13 @@
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
 
+## Novita' 2.6.0 - sequenza autonoma sul server
+- **Esegui in autonomia sul server**: avvia l'intera sequenza selezionata (export, copia, import, DDL, post-import) sul server sorgente con un processo staccato (`_pipe.sh`). Continua anche se chiudi il programma o cade la connessione. I passi del target li lancia il sorgente via ssh. Si ferma al primo errore.
+- Riapri il lavoro dalla scheda **Lavori** ("Apri e continua"): ritrovi lo stato dei passi e ti riagganci al log. **Ferma sequenza** la interrompe (i job Data Pump gia' partiti continuano: usa Stato job).
+- **Password**: le inserisci una volta nel dialogo Utenti e password; vanno al server via stdin, restano solo nell'ambiente del processo (visibile a oracle e root), mai su disco, in `ps` o nei log.
+- **Passi con conferma** (DDL profili/ruoli/utenti, grant, import extra): scegli in anticipo se applicarli o saltarli.
+- Requisiti: ssh senza password sorgente->target (come per la copia dei dump), `TGT_HOST` raggiungibile dal sorgente, connessione ssh al sorgente impostata. Non adatto al passo `25_tgt_dblink.sql` (chiede una password sul momento). I confronti finali li fa il programma. Provato con passi finti, non ancora su server reali.
+
 ## Correzione 2.5.1
 - **Tablespace temporanei**: la raccolta (`TS_LIST`) ora include anche i tablespace TEMPORARY degli utenti (formato `NOME:MB:T`) e quelli con sola quota. Il passo 35 li crea con `create temporary tablespace ... tempfile`. Prima mancavano e l'import falliva con ORA-00959 sugli utenti, con centinaia di errori a cascata. Il riepilogo segnala ORA-00959 come causa principale.
 

@@ -129,6 +129,23 @@ public final class Session {
         return t.endsWith("\n") ? t : t + "\n";
     }
 
+    static String pipeScript() {
+        String t = Env.resource("/pipe.sh");
+        return t.endsWith("\n") ? t : t + "\n";
+    }
+
+    /** Orchestratore sul server sorgente (start/poll/stop). Per start la password sorgente e target vanno allo stdin, una per riga. */
+    public static List<String> pipeCommand(Conn c, File kitDir, String kitName, List<String> args) {
+        if (c.ssh) {
+            StringBuilder a = new StringBuilder();
+            for (String x : args) a.append(' ').append(sq(x));
+            return c.sshCmd(false, "bash " + kitName + "/_pipe.sh" + a);
+        }
+        List<String> l = new ArrayList<String>(Arrays.asList("bash", new File(kitDir, "_pipe.sh").getAbsolutePath()));
+        l.addAll(args);
+        return l;
+    }
+
     static String pwScript() {
         String t = Env.resource("/pw.sh");
         return t.endsWith("\n") ? t : t + "\n";
@@ -203,6 +220,9 @@ public final class Session {
             File pw = new File(kitDir, "_pw.sh");
             Env.writeText(pw.toPath(), pwScript());
             pw.setExecutable(true, false);
+            File pipe = new File(kitDir, "_pipe.sh");
+            Env.writeText(pipe.toPath(), pipeScript());
+            pipe.setExecutable(true, false);
             bg.setExecutable(true, false);
             w.setExecutable(true, false);
         } catch (IOException e) {
@@ -217,7 +237,8 @@ public final class Session {
         if (all != null) for (File f : all) {
             String n = f.getName();
             if (!f.isFile()) continue;
-            if (n.startsWith("conta_") || n.startsWith("struttura_") || n.startsWith("hash_") || n.startsWith("log_") || n.startsWith("bg_")) continue;   // risultati e log, non script
+            if (n.startsWith("conta_") || n.startsWith("struttura_") || n.startsWith("hash_") || n.startsWith("log_") || n.startsWith("bg_")
+                || n.equals("stato_passi.txt") || n.equals("pipe_attivo.txt") || n.startsWith("pipe.")) continue;   // risultati, log e stato, non script
             if (n.startsWith("_run_") && !n.equals(wrapperName(side))) continue;
             files.add(f.getName());     // solo nomi: scp lanciato dalla cartella del kit (niente "C:\..." che scp scambia per un host)
         }
