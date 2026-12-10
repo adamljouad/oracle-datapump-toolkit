@@ -1,7 +1,13 @@
-# Oracle Data Pump Toolkit 3.2.7
+# Oracle Data Pump Toolkit 3.3.0
 
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
+
+## Novita' 3.3.0 - ruoli, profili e grant anche con il metodo network
+
+- Con **METODO=network** e `INCLUDE_DDL=yes` il kit ora porta anche profili, ruoli custom, utenti (con password e quote) e i grant, compresi quelli ricevuti sugli oggetti di altri schemi. Usa gli stessi passi del metodo dump: `26_export_ddl.sql` sul sorgente, `40_copia.sh` (copia solo i piccoli file DDL), `36_tgt_ddl.sh` prima dell'import e `56_tgt_grant_ruoli.sh` dopo.
+- Serve **DP_PATH**: una cartella sul sorgente dove finiscono solo i file DDL, e `TGT_HOST` per copiarli. Se `DP_PATH` e' vuoto, il kit network resta com'era (nessun DDL) e mostra un avviso.
+- I file DDL contengono hash delle password: i passi 90 e 95 li cancellano a fine lavoro.
 
 ## Novita' 3.2.7
 

@@ -24,13 +24,13 @@ public final class Steps {
     public static List<Step> forKit(Generator.Kit k) {
         List<Step> s = new ArrayList<Step>();
         boolean dump = "dump".equals(k.method);
-        if (dump) s.add(new Step("10_src_directory.sh", "SRC", "Crea cartella e directory object", false, false));
+        if (k.srcDir) s.add(new Step("10_src_directory.sh", "SRC", dump ? "Crea cartella e directory object" : "Crea la cartella per i file DDL sul sorgente", false, false));
         if (dump) {
             s.add(new Step("20_export.sh", "SRC", "Export Data Pump (chiede la password)", false, true));
             if (k.hasExtra) s.add(new Step("25_export_extra.sh", "SRC", "Export di ruoli, profili, db link", false, true));
-            if (k.hasDdl) s.add(new Step("26_export_ddl.sql", "SRC", "DDL di profili, ruoli, utenti e grant dei ruoli", false, false));
-            s.add(new Step("40_copia.sh", "SRC", "Copia i dump sul target e controlla md5", false, true));
         }
+        if (k.hasDdl) s.add(new Step("26_export_ddl.sql", "SRC", "DDL di profili, ruoli, utenti e grant dei ruoli", false, false));
+        if (k.srcDir) s.add(new Step("40_copia.sh", "SRC", dump ? "Copia i dump sul target e controlla md5" : "Copia i file DDL sul target e controlla md5", false, true));
         s.add(new Step("30_tgt_directory.sh", "TGT", "Crea cartella e directory object", false, false));
         s.add(new Step("35_tgt_tablespace.sql", "TGT", "Crea i tablespace mancanti", false, false));
         s.add(new Step("38_tgt_pulizia.sql", "TGT", "Mostra gli utenti in conflitto (nessun drop)", false, false));
@@ -49,11 +49,11 @@ public final class Steps {
         s.add(new Step("64_hash_src.sql", "SRC", "Hash dei dati sorgente (lento, non provato)", true, false));
         s.add(new Step("64_hash_tgt.sql", "TGT", "Hash dei dati target (lento, non provato)", true, false));
         s.add(new Step("@profondo", "", "Confronta struttura e hash", true, false));
-        if (dump) {
+        if (k.srcDir) {
             s.add(new Step("90_pulizia_src.sh", "SRC", "Pulizia: cancella DDL (hash password) e, se vuoi, i dump (con conferma)", true, true));
             s.add(new Step("90_pulizia_tgt.sh", "TGT", "Pulizia: cancella DDL (hash password) e, se vuoi, i dump (con conferma)", true, true));
         }
-        if (dump) s.add(new Step("95_rimuovi_src.sh", "SRC", "Pulizia finale: file del job, cartella dump e directory object (con conferma)", true, true));
+        if (k.srcDir) s.add(new Step("95_rimuovi_src.sh", "SRC", "Pulizia finale: file del job, cartella dump e directory object (con conferma)", true, true));
         s.add(new Step("95_rimuovi_tgt.sh", "TGT", dump ? "Pulizia finale: file del job, cartella dump e directory object (con conferma)" : "Pulizia finale: log, cartella, directory object e db link (con conferma)", true, true));
         return s;
     }

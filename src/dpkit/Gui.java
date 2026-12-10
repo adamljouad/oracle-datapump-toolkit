@@ -108,7 +108,7 @@ final class Gui {
             new Def("APP_SCHEMA", "Schemi", "separati da virgola", ""),
             new Def("DUMP_FILE", "Nome del dump", "senza estensione", ""),
             new Def("DP_DIR", "Directory object", "", "DP_DIR"),
-            new Def("DP_PATH", "Cartella sul sorgente", "dove l'export scrive i dump; non serve con il metodo network", ""),
+            new Def("DP_PATH", "Cartella sul sorgente", "dove l'export scrive i dump. Con network serve solo per i piccoli file DDL (ruoli, profili, grant): vuoto = non li porta", ""),
             new Def("TGT_DP_PATH", "Cartella sul target", "dove arrivano i dump (con network: solo il log dell'import)", ""),
             new Def("PARALLEL", "Parallelismo", "numero fisso (proposto in base alle CPU del server piu' piccolo) oppure auto = CPU del server al momento dell'export/import, massimo 8", "2"),
             new Def("FILESIZE", "Dimensione dei file dump", "", "5G"),
