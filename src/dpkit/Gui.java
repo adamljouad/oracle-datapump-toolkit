@@ -192,7 +192,7 @@ final class Gui {
         void toggle() {
             for (JTextField f : new JTextField[] {host, user}) {
                 f.setEditable(ssh.isSelected()); f.setFocusable(ssh.isSelected());
-                f.setBackground(ssh.isSelected() ? Color.WHITE : new Color(0xF1F5F9));
+                f.setBackground(ssh.isSelected() ? Theme.INPUT : new Color(0x262626));
                 f.setForeground(ssh.isSelected() ? Theme.TEXT : Theme.MUTED);
             }
         }
@@ -374,9 +374,9 @@ final class Gui {
             rl.putClientProperty("dpkit.raw", Boolean.TRUE); rl.setFont(Theme.font(12f, Font.PLAIN)); rl.setForeground(Theme.SIDEBAR_MUTED);
             in.add(rl, BorderLayout.WEST);
             consoleIn.putClientProperty("dpkit.raw", Boolean.TRUE);
-            consoleIn.setBackground(new Color(0x111A2E)); consoleIn.setForeground(Theme.CONSOLE_FG); consoleIn.setCaretColor(Theme.CONSOLE_FG);
+            consoleIn.setBackground(new Color(0x1E1E1E)); consoleIn.setForeground(Theme.CONSOLE_FG); consoleIn.setCaretColor(Theme.CONSOLE_FG);
             consoleIn.setFont(Theme.monoFont(12.5f));
-            consoleIn.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0x1E293B)), BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+            consoleIn.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0x3C3C3C)), BorderFactory.createEmptyBorder(4, 8, 4, 8)));
             in.add(consoleIn, BorderLayout.CENTER);
             JButton send = Theme.button("Invia", "side");
             Theme.style(btnCancel, "sidedanger");
@@ -706,7 +706,7 @@ final class Gui {
 
         /** Guida in quattro passi: all'avvio la prima volta, poi dal pulsante Guida. */
         void showGuide(boolean first) {
-            String h = "<html><body style='width:520px;font-family:sans-serif'>"
+            String h = "<html><body style='width:500px;font-family:sans-serif'>"
                 + "<h2 style='margin:0 0 6px 0'>Come si usa</h2>"
                 + "<p>Questo programma sposta uno o piu' <b>schemi</b> Oracle da un database a un altro con Data Pump, "
                 + "e poi controlla che sia arrivato tutto. Non serve conoscere i comandi: segui le schede in alto.</p>"
@@ -726,7 +726,7 @@ final class Gui {
                 + "</body></html>";
             javax.swing.JEditorPane ep = new javax.swing.JEditorPane("text/html", h);
             ep.setEditable(false); ep.setOpaque(false);
-            JScrollPane sp = new JScrollPane(ep);
+            JScrollPane sp = new JScrollPane(ep, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
             sp.setPreferredSize(new Dimension(580, 440)); sp.setBorder(null);
             JCheckBox no = new JCheckBox("Non mostrare piu' all'avvio");
             no.setSelected(first);
@@ -976,7 +976,7 @@ final class Gui {
                     Component x = super.getTableCellRendererComponent(tb, val, sel, foc, r, c);
                     String stt = String.valueOf(tb.getValueAt(r, 2));
                     int real = tb.getValueAt(r, 4) instanceof Integer ? (Integer) tb.getValueAt(r, 4) : 0;
-                    if (!sel) x.setForeground(stt.startsWith("ERRORE") || real > 0 ? new Color(0xc6, 0x28, 0x28) : stt.startsWith("saltato") || stt.startsWith("CON ") || stt.startsWith("interrotto") ? new Color(0xb2, 0x6a, 0x00) : stt.startsWith("OK") || stt.equals("IDENTICO") ? new Color(0x2e, 0x7d, 0x32) : Color.DARK_GRAY);
+                    if (!sel) x.setForeground(stt.startsWith("ERRORE") || real > 0 ? Theme.ERR : stt.startsWith("saltato") || stt.startsWith("CON ") || stt.startsWith("interrotto") ? Theme.WARN : stt.startsWith("OK") || stt.equals("IDENTICO") ? Theme.OK : Theme.TEXT);
                     return x;
                 }
             });
@@ -1249,7 +1249,7 @@ final class Gui {
             helpCard.add(helpLbl, BorderLayout.CENTER);
             helpCard.setPreferredSize(new Dimension(340, 140));
             notes.setEditable(false);
-            notes.setBackground(Color.WHITE);
+            notes.setBackground(Theme.SURFACE);
             JScrollPane ns = new JScrollPane(notes);
             ns.putClientProperty("dpkit.raw", Boolean.TRUE);
             ns.setBorder(Theme.card("Avvisi dal confronto sorgente/target", Theme.WARN));
@@ -1381,8 +1381,8 @@ final class Gui {
                 d.remove(0, d.getLength());
                 for (String line : n) {
                     javax.swing.text.SimpleAttributeSet a = new javax.swing.text.SimpleAttributeSet();
-                    Color col = line.startsWith("ATTENZIONE") ? new Color(0xc6, 0x28, 0x28) : line.startsWith("Nota") ? new Color(0xb2, 0x6a, 0x00)
-                        : line.startsWith("OK") ? new Color(0x2e, 0x7d, 0x32) : Color.DARK_GRAY;
+                    Color col = line.startsWith("ATTENZIONE") ? Theme.ERR : line.startsWith("Nota") ? Theme.WARN
+                        : line.startsWith("OK") ? Theme.OK : Theme.TEXT;
                     javax.swing.text.StyleConstants.setForeground(a, col);
                     d.insertString(d.getLength(), line + "\n\n", a);
                 }

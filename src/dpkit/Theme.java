@@ -52,12 +52,13 @@ import javax.swing.table.TableCellRenderer;
 final class Theme {
     private Theme() {}
 
-    static final Color BG = new Color(0xF3F5F9), SURFACE = Color.WHITE, SIDEBAR = new Color(0x0F172A), SIDEBAR_HI = new Color(0x1E293B),
-        SIDEBAR_TXT = new Color(0xCBD5E1), SIDEBAR_MUTED = new Color(0x64748B), ACCENT = new Color(0x2563EB), ACCENT_DK = new Color(0x1D4ED8),
-        ACCENT_LT = new Color(0xDBEAFE), TEXT = new Color(0x0F172A), MUTED = new Color(0x64748B), BORDER = new Color(0xE2E8F0),
-        ROW_ALT = new Color(0xF8FAFC), OK = new Color(0x15803D), OK_BG = new Color(0xDCFCE7), WARN = new Color(0xB45309), WARN_BG = new Color(0xFEF3C7),
-        ERR = new Color(0xB91C1C), ERR_BG = new Color(0xFEE2E2), INFO = new Color(0x1D4ED8), INFO_BG = new Color(0xDBEAFE),
-        NEUTRAL = new Color(0x475569), NEUTRAL_BG = new Color(0xE2E8F0), CONSOLE_BG = new Color(0x0B1220), CONSOLE_FG = new Color(0xD6E2F0);
+    // tema scuro, stile VS Code
+    static final Color BG = new Color(0x1E1E1E), SURFACE = new Color(0x252526), INPUT = new Color(0x2D2D2D), SIDEBAR = new Color(0x181818), SIDEBAR_HI = new Color(0x2A2D2E),
+        SIDEBAR_TXT = new Color(0xCCCCCC), SIDEBAR_MUTED = new Color(0x858585), ACCENT = new Color(0x3794FF), ACCENT_DK = new Color(0x75BEFF),
+        BTN = new Color(0x0E639C), BTN_HI = new Color(0x1177BB), ACCENT_LT = new Color(0x04395E), TEXT = new Color(0xCCCCCC), MUTED = new Color(0x8B8B8B),
+        BORDER = new Color(0x3C3C3C), LINE = new Color(0x4A4A4A), ROW_ALT = new Color(0x2A2A2B), OK = new Color(0x4EC9B0), OK_BG = new Color(0x1E3A34),
+        WARN = new Color(0xE2B33D), WARN_BG = new Color(0x3D3418), ERR = new Color(0xF48771), ERR_BG = new Color(0x4B2424), INFO = new Color(0x6CB6FF),
+        INFO_BG = new Color(0x173552), NEUTRAL = new Color(0xA8A8A8), NEUTRAL_BG = new Color(0x3C3C3C), CONSOLE_BG = new Color(0x181818), CONSOLE_FG = new Color(0xCCCCCC);
 
     private static String family = "Dialog";
     private static String mono = Font.MONOSPACED;
@@ -81,18 +82,37 @@ final class Theme {
         mono = pick(new String[] {"JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo", "DejaVu Sans Mono", "Liberation Mono"}, Font.MONOSPACED);
         UIManager.put("defaultFont", font(13f, Font.PLAIN));
         UIManager.put("control", BG);
-        UIManager.put("nimbusBase", new Color(0x334155));
-        UIManager.put("nimbusBlueGrey", new Color(0x94A3B8));
+        UIManager.put("nimbusBase", new Color(0x3C3C3C));
+        UIManager.put("nimbusBlueGrey", new Color(0x555555));
         UIManager.put("nimbusFocus", ACCENT);
         UIManager.put("nimbusSelectionBackground", ACCENT);
-        UIManager.put("nimbusLightBackground", Color.WHITE);
+        UIManager.put("nimbusLightBackground", INPUT);
+        UIManager.put("nimbusSelectedText", Color.WHITE);
+        UIManager.put("nimbusDisabledText", new Color(0x6A6A6A));
+        UIManager.put("textForeground", TEXT);
+        UIManager.put("OptionPane.messageForeground", TEXT);
+        UIManager.put("Label.foreground", TEXT);
+        UIManager.put("TextField.foreground", TEXT);
+        UIManager.put("TextArea.foreground", TEXT);
+        UIManager.put("TextPane.foreground", TEXT);
+        UIManager.put("EditorPane.foreground", TEXT);
+        UIManager.put("CheckBox.foreground", TEXT);
+        UIManager.put("RadioButton.foreground", TEXT);
+        UIManager.put("Table.foreground", TEXT);
+        UIManager.put("List.foreground", TEXT);
+        UIManager.put("MenuItem.foreground", TEXT);
+        UIManager.put("PopupMenu.background", SURFACE);
+        UIManager.put("MenuItem.background", SURFACE);
+        UIManager.put("Menu.foreground", TEXT);
+        UIManager.put("TextField.caretForeground", TEXT);
+        UIManager.put("text", TEXT);
         UIManager.put("text", TEXT);
         UIManager.put("Panel.background", BG);
         UIManager.put("OptionPane.background", BG);
-        UIManager.put("TextField.background", Color.WHITE);
+        UIManager.put("TextField.background", INPUT);
         UIManager.put("ToolTip[Enabled].backgroundPainter", null);
-        UIManager.put("ToolTip.background", new Color(0x1E293B));
-        UIManager.put("ToolTip.foreground", Color.WHITE);
+        UIManager.put("ToolTip.background", new Color(0x3C3C3C));
+        UIManager.put("ToolTip.foreground", TEXT);
         UIManager.put("ToolTip.border", BorderFactory.createEmptyBorder(5, 8, 5, 8));
     }
 
@@ -125,17 +145,17 @@ final class Theme {
             String kind = String.valueOf(b.getClientProperty(KIND));
             boolean on = b.isEnabled(), hover = on && m.isRollover(), down = on && (m.isArmed() || m.isPressed());
             Color fill, line = null, fg;
-            if ("primary".equals(kind)) { fill = down ? new Color(0x1E40AF) : hover ? ACCENT_DK : ACCENT; fg = Color.WHITE; }
-            else if ("danger".equals(kind)) { fill = down ? new Color(0xFECACA) : hover ? ERR_BG : Color.WHITE; line = new Color(0xFCA5A5); fg = ERR; }
-            else if ("ghost".equals(kind)) { fill = down ? ACCENT_LT : hover ? new Color(0xEFF4FF) : null; fg = ACCENT_DK; }
-            else if ("side".equals(kind)) { fill = down ? SIDEBAR_HI : hover ? SIDEBAR_HI : null; line = new Color(0x334155); fg = SIDEBAR_TXT; }
+            if ("primary".equals(kind)) { fill = down ? new Color(0x0B4F7D) : hover ? BTN_HI : BTN; fg = Color.WHITE; }
+            else if ("danger".equals(kind)) { fill = down ? new Color(0x5C2B2B) : hover ? ERR_BG : null; line = new Color(0x7A3B35); fg = ERR; }
+            else if ("ghost".equals(kind)) { fill = down ? ACCENT_LT : hover ? new Color(0x2A2D2E) : null; fg = ACCENT; }
+            else if ("side".equals(kind)) { fill = down ? SIDEBAR_HI : hover ? SIDEBAR_HI : null; line = new Color(0x3C3C3C); fg = SIDEBAR_TXT; }
             else if ("sidedanger".equals(kind)) { fill = down || hover ? new Color(0x3B1218) : null; line = new Color(0x7F1D1D); fg = new Color(0xFCA5A5); }
-            else { fill = down ? new Color(0xE2E8F0) : hover ? new Color(0xF1F5F9) : Color.WHITE; line = new Color(0xCBD5E1); fg = TEXT; }
+            else { fill = down ? new Color(0x3F3F46) : hover ? new Color(0x37373D) : new Color(0x2D2D2D); line = new Color(0x454545); fg = TEXT; }
             if (!on) {
-                if ("primary".equals(kind)) fill = new Color(0x93B4F5);
-                else if (fill != null) fill = kind.startsWith("side") ? null : new Color(0xF8FAFC);
-                fg = "primary".equals(kind) ? Color.WHITE : kind.startsWith("side") ? SIDEBAR_MUTED : new Color(0x94A3B8);
-                if (line != null) line = kind.startsWith("side") ? new Color(0x1E293B) : new Color(0xE2E8F0);
+                if ("primary".equals(kind)) fill = new Color(0x2C4A60);
+                else if (fill != null) fill = kind.startsWith("side") ? null : new Color(0x262626);
+                fg = "primary".equals(kind) ? new Color(0x9AA7B0) : kind.startsWith("side") ? SIDEBAR_MUTED : new Color(0x6A6A6A);
+                if (line != null) line = kind.startsWith("side") ? new Color(0x2A2A2A) : new Color(0x333333);
             }
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -196,7 +216,7 @@ final class Theme {
                         Graphics2D g2 = (Graphics2D) g.create();
                         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                         g2.setColor(BG); g2.fillRect(0, 0, getWidth(), getHeight());
-                        g2.setColor(new Color(0xCBD5E1));
+                        g2.setColor(new Color(0x555555));
                         if (getWidth() > getHeight()) g2.fill(new RoundRectangle2D.Float(getWidth() / 2 - 22, getHeight() / 2 - 1.5f, 44, 3, 3, 3));
                         else g2.fill(new RoundRectangle2D.Float(getWidth() / 2 - 1.5f, getHeight() / 2 - 22, 3, 44, 3, 3));
                         g2.dispose();
@@ -207,7 +227,7 @@ final class Theme {
     }
 
     static Border fieldBorder() {
-        return BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0xCBD5E1)), BorderFactory.createEmptyBorder(5, 8, 5, 8));
+        return BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0x454545)), BorderFactory.createEmptyBorder(5, 8, 5, 8));
     }
 
     // ------------------------------------------------------------------ chip di stato
@@ -322,8 +342,8 @@ final class Theme {
                 g2.setColor(Color.WHITE); g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g2.drawPolyline(new int[] {x + 4, x + 7, x + 12}, new int[] {y + 8, y + 11, y + 5}, 3);
             } else {
-                g2.setColor(Color.WHITE); g2.fill(new RoundRectangle2D.Float(x, y, d, d, 5, 5));
-                g2.setColor(new Color(0xCBD5E1)); g2.setStroke(new BasicStroke(1.5f)); g2.draw(new RoundRectangle2D.Float(x + 0.75f, y + 0.75f, d - 1.5f, d - 1.5f, 5, 5));
+                g2.setColor(INPUT); g2.fill(new RoundRectangle2D.Float(x, y, d, d, 5, 5));
+                g2.setColor(new Color(0x6A6A6A)); g2.setStroke(new BasicStroke(1.5f)); g2.draw(new RoundRectangle2D.Float(x + 0.75f, y + 0.75f, d - 1.5f, d - 1.5f, 5, 5));
             }
             g2.dispose();
         }
@@ -369,7 +389,7 @@ final class Theme {
             if (r.isEmpty() || !scrollbar.isEnabled()) return;
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(isThumbRollover() || isDragging ? new Color(0x94A3B8) : new Color(0xCBD5E1));
+            g2.setColor(isThumbRollover() || isDragging ? new Color(0x6E6E6E) : new Color(0x4A4A4A));
             boolean vert = scrollbar.getOrientation() == JScrollBar.VERTICAL;
             if (vert) g2.fill(new RoundRectangle2D.Float(r.x + 3, r.y + 2, r.width - 6, r.height - 4, 8, 8));
             else g2.fill(new RoundRectangle2D.Float(r.x + 2, r.y + 3, r.width - 4, r.height - 6, 8, 8));
@@ -449,9 +469,9 @@ final class Theme {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             int w = getWidth(), h = getHeight();
-            if (hover && !active) { g2.setColor(new Color(0xF1F5F9)); g2.fill(new RoundRectangle2D.Float(2, 6, w - 4, h - 12, 8, 8)); }
+            if (hover && !active) { g2.setColor(new Color(0x2A2D2E)); g2.fill(new RoundRectangle2D.Float(2, 6, w - 4, h - 12, 8, 8)); }
             int d = 22, bx = 14, by = (h - d) / 2 - 1;
-            g2.setColor(active ? ACCENT : new Color(0xE2E8F0)); g2.fillOval(bx, by, d, d);
+            g2.setColor(active ? ACCENT : new Color(0x3C3C3C)); g2.fillOval(bx, by, d, d);
             g2.setFont(font(11.5f, Font.BOLD)); FontMetrics fm = g2.getFontMetrics();
             g2.setColor(active ? Color.WHITE : MUTED);
             g2.drawString(badge, bx + (d - fm.stringWidth(badge)) / 2, by + (d + fm.getAscent() - fm.getDescent()) / 2);
@@ -475,11 +495,11 @@ final class Theme {
                 return b;
             }
             @Override public void paintCurrentValueBackground(Graphics g, java.awt.Rectangle r, boolean hasFocus) {
-                g.setColor(Color.WHITE); g.fillRect(r.x, r.y, r.width, r.height);
+                g.setColor(INPUT); g.fillRect(r.x, r.y, r.width, r.height);
             }
         });
         cb.setBorder(fieldBorder());
-        cb.setBackground(Color.WHITE); cb.setForeground(TEXT); cb.setOpaque(true);
+        cb.setBackground(INPUT); cb.setForeground(TEXT); cb.setOpaque(true);
         cb.setFont(font(13f, Font.PLAIN));
     }
 
@@ -552,7 +572,7 @@ final class Theme {
                 if (sp.getViewport().getView() instanceof JPanel) ((JPanel) sp.getViewport().getView()).setOpaque(false);
             } else if (x instanceof JTextField) {
                 JTextField f = (JTextField) x;
-                if (f.getClientProperty("dpkit.raw") == null) { f.setBorder(fieldBorder()); f.setFont(font(13f, Font.PLAIN)); f.setBackground(Color.WHITE); f.setForeground(TEXT); }
+                if (f.getClientProperty("dpkit.raw") == null) { f.setBorder(fieldBorder()); f.setFont(font(13f, Font.PLAIN)); f.setBackground(INPUT); f.setForeground(TEXT); f.setCaretColor(TEXT); }
             } else if (x instanceof JComboBox) {
                 styleCombo((JComboBox<?>) x);
             } else if (x instanceof JButton && ((JButton) x).getClientProperty(KIND) == null && !(x.getParent() instanceof JComboBox)) {

@@ -1,4 +1,4 @@
-# Oracle Data Pump Toolkit 3.4.0
+# Oracle Data Pump Toolkit 3.5.0
 
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
@@ -17,6 +17,10 @@ Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra 
 **Quale metodo?** *Con file dump* per database grandi o reti lente. *Diretto via db link* per database piccoli o medi: niente file, meno passi.
 
 Se ti blocchi, il pulsante *Guida* in alto ripete questi passi e la *Console* mostra cosa sta succedendo.
+
+## Novita' 3.5.0 - tema scuro
+
+- Nuova interfaccia **scura e minimale**, nello stile di VS Code: sfondo grigio scuro, testo chiaro, un solo colore di accento (blu), console integrata scura. Nessuna funzione cambia.
 
 ## Novita' 3.4.0 - pensato per chi non conosce il programma
 
