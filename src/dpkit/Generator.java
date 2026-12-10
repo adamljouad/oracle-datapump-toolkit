@@ -299,6 +299,13 @@ public final class Generator {
         emit(kit, T, "10_src_directory.sh", true, "10_src_directory.sh");
         emit(kit, T, "_spazio.sh", true, "spazio.sh");
         if (metodo.equals("dump")) { emit(kit, T, "90_pulizia_src.sh", true, "90_pulizia_src.sh"); emit(kit, T, "90_pulizia_tgt.sh", true, "90_pulizia_tgt.sh"); }
+        {   // pulizia finale: file del job, cartella (se creata dal toolkit) e directory object
+            Map<String, String> vs = new java.util.HashMap<String, String>(T), vt = new java.util.HashMap<String, String>(T);
+            vs.put("__RM_LABEL__", "SORGENTE"); vs.put("__RM_PATH__", T.get("__DP_PATH__")); vs.put("__RM_DIR__", T.get("__DP_DIR__"));
+            vt.put("__RM_LABEL__", "TARGET"); vt.put("__RM_PATH__", T.get("__TGT_DP_PATH__")); vt.put("__RM_DIR__", T.get("__TGT_DP_DIR__"));
+            emit(kit, vs, "95_rimuovi_src.sh", true, "95_rimuovi.sh");
+            emit(kit, vt, "95_rimuovi_tgt.sh", true, "95_rimuovi.sh");
+        }
         if (metodo.equals("dump")) {
             emit(kit, T, "20_export.sh", true, "20_export.sh");
             if (incExtra.equals("yes")) emit(kit, T, "25_export_extra.sh", true, "25_export_extra.sh");
@@ -367,6 +374,7 @@ public final class Generator {
         l.append("| 15 | SORGENTE e TARGET | 64_hash_src.sql / 64_hash_tgt.sql | hash dei dati di ogni tabella (piu' lento) |\n");
         l.append("| 16 | ovunque | 65_confronta_profondo.sh | confronto di struttura e hash (servono i 4 file .txt prodotti sopra) |\n");
         if (metodo.equals("dump")) l.append("| 17 | SORGENTE e TARGET | 90_pulizia_src.sh / 90_pulizia_tgt.sh | a fine lavoro: cancella i DDL con gli hash delle password e, se vuoi, i dump (con conferma) |\n");
+        l.append("| 18 | SORGENTE e TARGET | 95_rimuovi_src.sh / 95_rimuovi_tgt.sh | pulizia finale: file del job, cartella del dump (solo se creata dal toolkit e vuota) e directory object, tutto con conferma |\n");
         l.append("\nIl programma confronta anche gli oggetti invalidi (invalidi_src.txt / invalidi_tgt.txt, scritti da 60 e 61): solo quelli invalidi sul target e validi sul sorgente sono da controllare.\n\n");
         l.append("L'ordine della tabella e' quello consigliato: i numeri nei nomi dei file servono solo a riconoscerli. Il post-import (70) va fatto PRIMA delle verifiche, cosi' gli invalidi sono quelli veri.\n");
         l.append("Dopo l'import: test funzionale col referente, poi backup RMAN del target. Il rollback e' nel brogliaccio (sezione 7).\n");

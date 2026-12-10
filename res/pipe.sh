@@ -30,6 +30,8 @@ dep_of() {
     56_tgt_grant_ruoli.sh) echo "26_export_ddl.sql 40_copia.sh 30_tgt_directory.sh" ;;
     90_pulizia_src.sh) echo "40_copia.sh 20_export.sh" ;;
     90_pulizia_tgt.sh) echo "50_import.sh" ;;
+    95_rimuovi_src.sh) echo "40_copia.sh 20_export.sh" ;;
+    95_rimuovi_tgt.sh) echo "50_import.sh" ;;
   esac
 }
 
@@ -120,7 +122,7 @@ for it in "$@"; do
   side="${it%%:*}"; step="${it#*:}"
   ans="s"
   case "$step" in
-    36_tgt_ddl.sh|55_import_extra.sh|56_tgt_grant_ruoli.sh|90_pulizia_src.sh|90_pulizia_tgt.sh)
+    36_tgt_ddl.sh|55_import_extra.sh|56_tgt_grant_ruoli.sh|90_pulizia_src.sh|90_pulizia_tgt.sh|95_rimuovi_src.sh|95_rimuovi_tgt.sh)
       if [ "$CONF" != "s" ]; then set_st "$step" "saltato (conferma negata in anticipo)"; echo "==== PASSO $step: saltato ====" >> "$LOG"; continue; fi ;;
   esac
   # dipendenze: se un passo da cui dipende e' fallito, questo non ha senso e viene saltato

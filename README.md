@@ -1,7 +1,15 @@
-# Oracle Data Pump Toolkit 3.1.0
+# Oracle Data Pump Toolkit 3.2.0
 
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
+
+## Novita' 3.2.0 - pulizia a fine lavoro
+
+- **Altro > Pulizia a fine lavoro**: esegue i passi `95_rimuovi_src.sh` e `95_rimuovi_tgt.sh`. Ognuno cancella, con conferma, i file di questo job (dump, DDL con gli hash delle password, log), poi la cartella del dump se l'ha creata il toolkit e non contiene altro, poi il directory object. Una cartella con dentro altri file non viene mai rimossa; percorsi generici (`/`, `/tmp`, `/u01`...) sono rifiutati.
+- I passi 10 e 30 ora lasciano un segno (`.dpkit_creata`) solo se la cartella l'hanno creata loro: una cartella che esisteva gia' non viene mai rimossa.
+- **Altro > Rimuovi il kit copiato sui server**: toglie `~/kit_...` dai server raggiunti via SSH (script e log di esecuzione). Dump e cartelle Data Pump non si toccano.
+- **Lavori > Elimina lavoro**: cancella da questo computer la cartella del kit selezionato (config, log, report).
+- I passi 95 sono facoltativi e in autonomia sul server non partono mai da soli, come i 90.
 
 ## Novita' 3.1.0 - interfaccia piu' diretta
 

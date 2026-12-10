@@ -2,7 +2,12 @@
 # TARGET, come oracle. Crea la cartella e il directory object (per il dump o per il log dell'import).
 # Prima: export ORACLE_SID=<sid del target>  e  ORACLE_HOME
 set -u
-mkdir -p "__TGT_DP_PATH__" || exit 1
+if [ -d "__TGT_DP_PATH__" ]; then
+  echo "La cartella __TGT_DP_PATH__ esiste gia': non l'ha creata il toolkit."
+else
+  mkdir -p "__TGT_DP_PATH__" || exit 1
+  echo "creata dal toolkit il $(date '+%F %T') per __DUMP__" > "__TGT_DP_PATH__/.dpkit_creata"
+fi
 sqlplus -s / as sysdba <<'SQL'
 set feedback off linesize 200
 col directory_path for a60

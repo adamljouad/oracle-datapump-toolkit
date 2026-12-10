@@ -53,6 +53,8 @@ public final class Steps {
             s.add(new Step("90_pulizia_src.sh", "SRC", "Pulizia: cancella DDL (hash password) e, se vuoi, i dump (con conferma)", true, true));
             s.add(new Step("90_pulizia_tgt.sh", "TGT", "Pulizia: cancella DDL (hash password) e, se vuoi, i dump (con conferma)", true, true));
         }
+        s.add(new Step("95_rimuovi_src.sh", "SRC", "Pulizia finale: file del job, cartella dump e directory object (con conferma)", true, true));
+        s.add(new Step("95_rimuovi_tgt.sh", "TGT", "Pulizia finale: file del job, cartella dump e directory object (con conferma)", true, true));
         return s;
     }
 }

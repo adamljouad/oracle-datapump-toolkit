@@ -556,9 +556,12 @@ final class Gui {
             follow.addActionListener(e -> openSelectedJob(true));
             folder.addActionListener(e -> { int r = jobsTable.getSelectedRow(); if (r >= 0) openFolder(jobDirs.get(r)); });
             refresh.addActionListener(e -> refreshJobs());
+            JButton del = Theme.button("Elimina lavoro...", "danger");
+            del.setToolTipText("Cancella da questo computer la cartella del lavoro selezionato (config, log, report)");
+            del.addActionListener(e -> deleteSelectedJob());
             JButton nuovo = Theme.button("+  Nuovo lavoro", "ghost");
             nuovo.addActionListener(e -> tabs.setSelectedIndex(1));
-            b.add(open); b.add(follow); b.add(folder); b.add(refresh); b.add(nuovo);
+            b.add(open); b.add(follow); b.add(folder); b.add(refresh); b.add(del); b.add(nuovo);
             p.add(b, BorderLayout.SOUTH);
             return p;
         }
@@ -1479,11 +1482,19 @@ final class Gui {
             Object[][] entries = {
                 {"Anteprima comandi (non esegue nulla)", dry}, {"-", null},
                 {"Stato job Data Pump sul server", jobsBtn}, {"Riaggancia a un job", attachBtn}, {"Segui export/import in background", followBtn}, {"-", null},
-                {"Report errori", errBtn}, {"Apri la cartella del kit", folder}};
+                {"Report errori", errBtn}, {"Apri la cartella del kit", folder}, {"-", null},
+                {"Pulizia a fine lavoro (cartelle dump e directory object)...", (Runnable) this::cleanupWizard},
+                {"Rimuovi il kit copiato sui server...", (Runnable) this::removeServerKit}};
             for (Object[] en : entries) {
                 if ("-".equals(en[0])) { pop.addSeparator(); continue; }
-                final JButton src0 = (JButton) en[1];
                 JMenuItem mi = new JMenuItem((String) en[0]);
+                if (en[1] instanceof Runnable) {
+                    final Runnable act = (Runnable) en[1];
+                    mi.addActionListener(e -> act.run());
+                    pop.add(mi); items.add(mi); srcBtns.add(run);      // abilitata come "Esegui": non durante un'esecuzione
+                    continue;
+                }
+                final JButton src0 = (JButton) en[1];
                 mi.setToolTipText(src0.getToolTipText());
                 mi.addActionListener(e -> src0.doClick());
                 pop.add(mi); items.add(mi); srcBtns.add(src0);
@@ -1836,7 +1847,7 @@ final class Gui {
                 steps.add(st.side + ":" + st.file); rows.add(i);
                 if (PIPE_NEEDS_SRC.matcher(st.file).matches()) needSrc = true;
                 if (PIPE_NEEDS_TGT.matcher(st.file).matches()) needTgt = true;
-                if (st.file.matches("(36_tgt_ddl|55_import_extra|56_tgt_grant_ruoli|90_pulizia_src|90_pulizia_tgt)\\.sh")) confirmSteps = true;
+                if (st.file.matches("(36_tgt_ddl|55_import_extra|56_tgt_grant_ruoli|90_pulizia_src|90_pulizia_tgt|95_rimuovi_src|95_rimuovi_tgt)\\.sh")) confirmSteps = true;
             }
             if (steps.isEmpty()) { info("Nessun passo selezionato."); return; }
             if (!src.pronto() || !tgt.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME di sorgente e target (scheda 1)."); return; }
@@ -1969,6 +1980,90 @@ final class Gui {
                 StepLog.save(kitDir, file, v == null ? "" : v, secs, part);
                 if (v != null && (v.startsWith("ERRORE") || v.startsWith("CON "))) stepErrors.put(row, errorText(part));
             }
+        }
+
+        // ---------------------------------------------------------------- pulizia a fine lavoro
+
+        /** Seleziona solo i passi 95 (file del job, cartella dump, directory object) e li esegue in primo piano, uno alla volta, con conferma. */
+        void cleanupWizard() {
+            if (kit == null) { info("Apri prima un lavoro."); return; }
+            int first = -1;
+            for (int i = 0; i < model.steps.size(); i++) {
+                boolean is95 = model.steps.get(i).file.startsWith("95_rimuovi_");
+                model.on.set(i, is95);
+                if (is95 && first < 0) first = i;
+            }
+            model.fireTableDataChanged();
+            if (first < 0) { info("Questo kit non ha i passi di pulizia (95): rigenera il kit con la versione 3.1 o successiva."); return; }
+            int c = choose("Pulizia a fine lavoro, passo per passo (ogni cancellazione chiede conferma nella console):\n\n"
+                + " 1. SORGENTE: file del job (dump, DDL con hash delle password, log), cartella del dump se l'ha creata il toolkit e se e' vuota, directory object\n"
+                + " 2. TARGET: la stessa cosa sul target\n\n"
+                + "Una cartella con dentro altri file non viene mai rimossa.\n"
+                + "Fallo solo dopo aver controllato che l'import e i confronti siano andati bene.\n\n"
+                + "Dopo, con Altro > \"Rimuovi il kit dai server\", puoi togliere anche gli script copiati sui server.", "Avvia la pulizia", "Annulla");
+            if (c == 0) runSelected(false);
+        }
+
+        /** Toglie dai server raggiunti via SSH la cartella del kit copiata da prepare() (script, esiti e log del lavoro sul server). */
+        void removeServerKit() {
+            if (kit == null || kitDir == null) { info("Apri prima un lavoro."); return; }
+            if (!kit.dir.matches("kit_[A-Za-z0-9_.-]+")) { info("Il nome del kit non e' quello atteso: non cancello niente."); return; }
+            srcForm.read(src); tgtForm.read(tgt);
+            final Conn cs = copy(src), ct = copy(tgt);
+            if (!cs.ssh && !ct.ssh) {
+                info("Sorgente e target sono 'questo computer': il kit non e' stato copiato altrove, e' la cartella del lavoro.\nPer eliminarlo usa \"Elimina lavoro\" nella pagina Lavori.");
+                return;
+            }
+            StringBuilder where = new StringBuilder();
+            if (cs.ssh) where.append("\n - sorgente ").append(cs.target());
+            if (ct.ssh) where.append("\n - target ").append(ct.target());
+            if (choose("Rimuovo ~/" + kit.dir + " dai server raggiunti via SSH:" + where
+                + "\n\nContiene gli script copiati e i log di esecuzione sul server. I dump e le cartelle Data Pump non vengono toccati.\n"
+                + "Assicurati che nessuna sequenza in autonomia sia ancora in corso.", "Rimuovi", "Annulla") != 0) return;
+            final String name = kit.dir;
+            async("Rimozione del kit dai server", new Runnable() { public void run() {
+                for (Conn c : new Conn[] {cs, ct}) {
+                    if (!c.ssh) continue;
+                    int[] rc = new int[1];
+                    session.capture(c.sshCmd(false, "rm -rf ~/" + name), kitDir, null, rc);
+                    append(rc[0] == 0 ? "Kit rimosso da " + c.target() + ".\n" : "Rimozione non riuscita su " + c.target() + " (codice " + rc[0] + ").\n");
+                }
+                prepared.clear();
+            }});
+        }
+
+        /** Elimina da questo computer la cartella di un lavoro (config, log, report): solo se e' dentro la cartella di lavoro. */
+        void deleteSelectedJob() {
+            int r = jobsTable.getSelectedRow();
+            if (r < 0 || r >= jobDirs.size()) { info("Seleziona prima un lavoro dall'elenco."); return; }
+            File d = jobDirs.get(r);
+            try {
+                File par = d.getCanonicalFile().getParentFile();
+                if (par == null || !par.equals(workDir.getCanonicalFile()) || !new File(d, "config.usato.env").isFile()) {
+                    info("Non cancello questa cartella: non e' un lavoro della cartella di lavoro corrente."); return;
+                }
+            } catch (IOException e) { info("Errore: " + e.getMessage()); return; }
+            if (new File(d, "pipe_attivo.txt").isFile()
+                && choose("Questo lavoro risulta con una sequenza autonoma sul server ancora attiva. Lo elimino lo stesso?", "Elimina", "Annulla") != 0) return;
+            if (choose("Elimino il lavoro " + d.getName() + " da questo computer?\n\nSi perdono config, log, report e risultati dei confronti di questo kit.\n"
+                + "Le cartelle Data Pump sui server non vengono toccate: per quelle usa la pulizia a fine lavoro (Altro nella pagina Esegui).", "Elimina", "Annulla") != 0) return;
+            try {
+                java.nio.file.Files.walkFileTree(d.toPath(), new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                    @Override public java.nio.file.FileVisitResult visitFile(java.nio.file.Path f, java.nio.file.attribute.BasicFileAttributes a) throws IOException {
+                        java.nio.file.Files.delete(f); return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+                    @Override public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path dir, IOException e) throws IOException {
+                        java.nio.file.Files.delete(dir); return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+                });
+            } catch (IOException e) { info("Eliminazione non riuscita: " + e.getMessage()); refreshJobs(); return; }
+            append("Lavoro eliminato: " + d.getName() + "\n");
+            if (d.equals(kitDir)) {
+                kit = null; kitDir = null; prepared.clear(); stepErrors.clear();
+                model.set(new ArrayList<Steps.Step>());
+                kitLabel.setText("Nessun kit generato.");
+            }
+            refreshJobs();
         }
 
         void doStopPipe() {
