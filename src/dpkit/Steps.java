@@ -24,7 +24,7 @@ public final class Steps {
     public static List<Step> forKit(Generator.Kit k) {
         List<Step> s = new ArrayList<Step>();
         boolean dump = "dump".equals(k.method);
-        s.add(new Step("10_src_directory.sh", "SRC", "Crea cartella e directory object", false, false));
+        if (dump) s.add(new Step("10_src_directory.sh", "SRC", "Crea cartella e directory object", false, false));
         if (dump) {
             s.add(new Step("20_export.sh", "SRC", "Export Data Pump (chiede la password)", false, true));
             if (k.hasExtra) s.add(new Step("25_export_extra.sh", "SRC", "Export di ruoli, profili, db link", false, true));
@@ -53,8 +53,8 @@ public final class Steps {
             s.add(new Step("90_pulizia_src.sh", "SRC", "Pulizia: cancella DDL (hash password) e, se vuoi, i dump (con conferma)", true, true));
             s.add(new Step("90_pulizia_tgt.sh", "TGT", "Pulizia: cancella DDL (hash password) e, se vuoi, i dump (con conferma)", true, true));
         }
-        s.add(new Step("95_rimuovi_src.sh", "SRC", "Pulizia finale: file del job, cartella dump e directory object (con conferma)", true, true));
-        s.add(new Step("95_rimuovi_tgt.sh", "TGT", "Pulizia finale: file del job, cartella dump e directory object (con conferma)", true, true));
+        if (dump) s.add(new Step("95_rimuovi_src.sh", "SRC", "Pulizia finale: file del job, cartella dump e directory object (con conferma)", true, true));
+        s.add(new Step("95_rimuovi_tgt.sh", "TGT", dump ? "Pulizia finale: file del job, cartella dump e directory object (con conferma)" : "Pulizia finale: log, cartella, directory object e db link (con conferma)", true, true));
         return s;
     }
 }

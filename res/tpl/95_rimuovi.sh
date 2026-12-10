@@ -50,4 +50,5 @@ SQL
 else
   echo "Directory object lasciato."
 fi
+__RM_EXTRA__
 exit 0

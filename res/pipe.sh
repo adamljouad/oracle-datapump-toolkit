@@ -25,7 +25,7 @@ dep_of() {
     40_copia.sh) echo "10_src_directory.sh 20_export.sh" ;;
     35_tgt_tablespace.sql) echo "30_tgt_directory.sh" ;;
     36_tgt_ddl.sh) echo "26_export_ddl.sql 40_copia.sh 30_tgt_directory.sh 35_tgt_tablespace.sql" ;;
-    50_import.sh) echo "20_export.sh 40_copia.sh 30_tgt_directory.sh 35_tgt_tablespace.sql" ;;
+    50_import.sh) echo "20_export.sh 40_copia.sh 25_tgt_dblink.sql 30_tgt_directory.sh 35_tgt_tablespace.sql" ;;
     55_import_extra.sh) echo "25_export_extra.sh 40_copia.sh 30_tgt_directory.sh" ;;
     56_tgt_grant_ruoli.sh) echo "26_export_ddl.sql 40_copia.sh 30_tgt_directory.sh" ;;
     90_pulizia_src.sh) echo "40_copia.sh 20_export.sh" ;;
