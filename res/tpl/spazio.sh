@@ -8,7 +8,7 @@ ok() { echo "DPKIT_CHK;OK;$1"; }; ko() { echo "DPKIT_CHK;KO;$1"; }; inf() { echo
 METODO="__METODO__"
 # spazio libero in MB del filesystem che contiene $1 (risale alla prima cartella esistente)
 free_mb() { local p="$1"; while [ -n "$p" ] && [ ! -d "$p" ]; do p="$(dirname "$p")"; done; df -Pm "$p" 2>/dev/null | awk 'NR==2{print $4}'; }
-q() { sqlplus -s / as sysdba <<SQL | tr -d ' \r'
+q() { sqlplus -s / as sysdba <<SQL | tr -d ' \r' | sed '/^$/d'
 set heading off feedback off pagesize 0 verify off
 $1
 SQL
@@ -16,7 +16,7 @@ SQL
 
 if [ "$MODE" = "src" ]; then
   MB="$(q "select nvl(round(sum(bytes)/1048576),0) from dba_segments where owner in (__SCHEMA_IN__);")"
-  case "$MB" in ''|*[!0-9]*) ko "sorgente: non riesco a stimare la dimensione degli schemi (risposta: $(echo "$MB" | head -c 80))"; exit 0 ;; esac
+  case "$MB" in ''|*[!0-9]*) ko "sorgente: non riesco a stimare la dimensione degli schemi (risposta di sqlplus: $(echo "$MB" | tr '\n' ' ' | head -c 200))"; exit 0 ;; esac
   DMB=$((MB * __DUMPPCT__ / 100)); [ "$DMB" -lt 50 ] && DMB=50
   echo "DPKIT_SIZE;$MB;$DMB;$METODO"
   inf "dati degli schemi: circa $MB MB; dump stimato: circa $DMB MB (__DUMPNOTE__)"
