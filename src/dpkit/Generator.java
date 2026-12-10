@@ -337,6 +337,7 @@ public final class Generator {
         if (ddlOn) { emit(kit, T, "36_tgt_ddl.sh", true, "36_tgt_ddl.sh"); emit(kit, T, "56_tgt_grant_ruoli.sh", true, "56_tgt_grant_ruoli.sh"); }
         if (metodo.equals("network")) {
             emit(kit, T, "25_tgt_dblink.sql", false, "25_tgt_dblink.sql");
+            T.put("__USA_SCN__", flashback.equals("scn") ? "1" : "0");
             emit(kit, T, "50_import.sh", true, "50_import_network.sh");
         } else {
             emit(kit, T, "50_import.sh", true, "50_import_dump.sh");

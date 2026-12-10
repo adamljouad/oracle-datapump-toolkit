@@ -4,6 +4,7 @@
 -- L'utente del link sul sorgente deve avere il ruolo DATAPUMP_EXP_FULL_DATABASE (system ce l'ha). Si elimina con 95_rimuovi_tgt.sh.
 set verify off
 whenever sqlerror exit failure
+select 'Si sta lavorando nel container: ' || sys_context('USERENV','CON_NAME') as container from dual;
 accept pwd char prompt 'Password di __DB_USER__ sul sorgente: ' hide
 begin execute immediate 'drop public database link __DBLINK__'; exception when others then null; end;
 /
