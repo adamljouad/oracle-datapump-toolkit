@@ -119,7 +119,7 @@ final class Gui {
             new Def("TGT_DF_DIR", "Cartella dei datafile", "vuoto = OMF; per ASM senza OMF: +DISKGROUP", ""),
         }},
         {"Opzioni", new Def[] {
-            new Def("METODO", "Metodo", "dump = export su file; network = import diretto via db link (mai provato)", "dump", "dump", "network"),
+            new Def("METODO", "Metodo", "dump = export su file; network = import diretto via db link (non serve la cartella sul sorgente)", "dump", "dump", "network"),
             new Def("DBLINK", "Nome del db link", "solo per il metodo network", ""),
             new Def("DB_USER", "Utente Data Pump (sorgente)", "", "system"),
             new Def("TGT_DB_USER", "Utente Data Pump sul target", "vuoto = lo stesso del sorgente", ""),

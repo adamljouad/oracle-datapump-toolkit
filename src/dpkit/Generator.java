@@ -167,7 +167,8 @@ public final class Generator {
             if (dblink.isEmpty()) miss.add("DBLINK");
         }
         if (!miss.isEmpty())
-            throw new IllegalArgumentException("Mancano questi valori in " + cfgName + ": " + String.join(" ", miss));
+            throw new IllegalArgumentException("Mancano questi valori in " + cfgName + ": " + String.join(" ", miss)
+                + "\nMetodo attuale: " + metodo + (metodo.equals("dump") ? " (export su file: serve la cartella sul sorgente). Per l'import via db link imposta Metodo = network nella sezione Opzioni." : "."));
         if (tgtHost.equals("10.0.2.15"))
             kit.warnings.add("ATTENZIONE: TGT_HOST=10.0.2.15 e' l'IP NAT di VirtualBox: dal sorgente non e' raggiungibile.");
         if (comp.equals("all")) kit.warnings.add("ATTENZIONE: COMPRESSION=all richiede la licenza Advanced Compression.");
