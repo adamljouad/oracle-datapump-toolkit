@@ -25,7 +25,7 @@ dep_of() {
     40_copia.sh) echo "10_src_directory.sh 20_export.sh" ;;
     35_tgt_tablespace.sql) echo "30_tgt_directory.sh" ;;
     36_tgt_ddl.sh) echo "26_export_ddl.sql 40_copia.sh 30_tgt_directory.sh 35_tgt_tablespace.sql" ;;
-    50_import.sh) echo "20_export.sh 40_copia.sh 25_tgt_dblink.sql 30_tgt_directory.sh 35_tgt_tablespace.sql" ;;
+    50_import.sh) echo "20_export.sh 40_copia.sh 25_tgt_dblink.sh 30_tgt_directory.sh 35_tgt_tablespace.sql" ;;
     55_import_extra.sh) echo "25_export_extra.sh 40_copia.sh 30_tgt_directory.sh" ;;
     56_tgt_grant_ruoli.sh) echo "26_export_ddl.sql 40_copia.sh 30_tgt_directory.sh" ;;
     90_pulizia_src.sh) echo "40_copia.sh 20_export.sh" ;;
@@ -138,6 +138,8 @@ for it in "$@"; do
   if [ "$side" = "SRC" ]; then
     printf '%s\n%s\n' "$PIPE_PSRC" "$ans" | bash ./_pw.sh _run_src.sh "$step" > "$OUT" 2>&1; rc=$?
   else
+    # il db link (25) usa la password del SORGENTE al posto della risposta s/n
+    [ "$step" = "25_tgt_dblink.sh" ] && ans="$PIPE_PSRC"
     printf '%s\n%s\n' "$PIPE_PTGT" "$ans" | ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$SSHU@$THOST" "bash '$KIT'/_pw.sh _run_tgt.sh '$step'" > "$OUT" 2>&1; rc=$?
   fi
   cat "$OUT" >> "$LOG"

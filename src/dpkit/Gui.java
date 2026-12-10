@@ -1829,7 +1829,7 @@ final class Gui {
 
         File pipeMarker() { return new File(kitDir, "pipe_attivo.txt"); }
 
-        static final java.util.regex.Pattern PIPE_NEEDS_SRC = java.util.regex.Pattern.compile("(20_export|25_export_extra)\\.sh");
+        static final java.util.regex.Pattern PIPE_NEEDS_SRC = java.util.regex.Pattern.compile("(20_export|25_export_extra|25_tgt_dblink)\\.sh");
         static final java.util.regex.Pattern PIPE_NEEDS_TGT = java.util.regex.Pattern.compile("(50_import|55_import_extra)\\.sh");
 
         void doAutonomous() {
@@ -1843,7 +1843,6 @@ final class Gui {
                 if (!model.on.get(i)) continue;
                 Steps.Step st = model.steps.get(i);
                 if (st.isCompare()) continue;                            // i confronti li fa il programma, a fine sequenza
-                if (st.file.equals("25_tgt_dblink.sql")) { info("Il passo " + st.file + " chiede una password sul momento: non e' adatto alla sequenza autonoma. Toglilo dalla selezione."); return; }
                 steps.add(st.side + ":" + st.file); rows.add(i);
                 if (PIPE_NEEDS_SRC.matcher(st.file).matches()) needSrc = true;
                 if (PIPE_NEEDS_TGT.matcher(st.file).matches()) needTgt = true;

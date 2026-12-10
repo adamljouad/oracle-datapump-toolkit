@@ -175,7 +175,7 @@ public final class Generator {
         if (dpDir.equalsIgnoreCase("DATA_PUMP_DIR") || tgtDpDir.equalsIgnoreCase("DATA_PUMP_DIR"))
             kit.warnings.add("ATTENZIONE: DATA_PUMP_DIR e' un directory object di Oracle: in un PDB non si puo' ridefinire (ORA-65040) e il toolkit non puo' puntarlo alla tua cartella. Usa un altro nome, per esempio DP_DIR.");
         if (metodo.equals("network")) {
-            kit.warnings.add("Nota (METODO=network): non ci sono dump ne' copia dei file. Il db link deve usare un utente con DATAPUMP_EXP_FULL_DATABASE sul sorgente e il passo 25_tgt_dblink.sql lo crea PUBBLICO. Ruoli custom, profili e db link non vengono portati (solo gli utenti degli schemi con i loro grant): creali prima sul target. Il parallelismo vale solo per i dati, non per i metadati.");
+            kit.warnings.add("Nota (METODO=network): non ci sono dump ne' copia dei file. Il db link deve usare un utente con DATAPUMP_EXP_FULL_DATABASE sul sorgente e il passo 25_tgt_dblink.sh lo crea PUBBLICO. Ruoli custom, profili e db link non vengono portati (solo gli utenti degli schemi con i loro grant): creali prima sul target. Il parallelismo vale solo per i dati, non per i metadati.");
             if (!flashback.equals("scn")) kit.warnings.add("ATTENZIONE: con METODO=network e FLASHBACK=none i dati letti attraverso il link possono essere incoerenti se il sorgente e' in uso.");
         }
         if (disarch.equals("yes")) kit.warnings.add("ATTENZIONE: DISABLE_ARCHIVE_LOGGING=yes: non usarlo se il target ha uno standby.");
@@ -336,7 +336,7 @@ public final class Generator {
         emit(kit, T, "38_tgt_pulizia.sql", false, "38_tgt_pulizia.sql");
         if (ddlOn) { emit(kit, T, "36_tgt_ddl.sh", true, "36_tgt_ddl.sh"); emit(kit, T, "56_tgt_grant_ruoli.sh", true, "56_tgt_grant_ruoli.sh"); }
         if (metodo.equals("network")) {
-            emit(kit, T, "25_tgt_dblink.sql", false, "25_tgt_dblink.sql");
+            emit(kit, T, "25_tgt_dblink.sh", true, "25_tgt_dblink.sh");
             T.put("__USA_SCN__", flashback.equals("scn") ? "1" : "0");
             emit(kit, T, "50_import.sh", true, "50_import_network.sh");
         } else {
@@ -378,7 +378,7 @@ public final class Generator {
         l.append("| 5 | TARGET | 30_tgt_directory.sh | crea cartella e directory object |\n");
         l.append("| 6 | TARGET | 35_tgt_tablespace.sql | crea i tablespace mancanti, controlla lo spazio |\n");
         l.append("| 7 | TARGET | 38_tgt_pulizia.sql | elenca gli utenti in conflitto (drop commentati) |\n");
-        if (metodo.equals("network")) l.append("| 8 | TARGET | 25_tgt_dblink.sql | db link verso il sorgente |\n");
+        if (metodo.equals("network")) l.append("| 8 | TARGET | 25_tgt_dblink.sh | db link verso il sorgente |\n");
         if (metodo.equals("dump") && incExtra.equals("yes")) l.append("| 8 | TARGET | 55_import_extra.sh | ruoli, profili, db link (con conferma) |\n");
         if (ddlOn) l.append("| 8b | TARGET | 36_tgt_ddl.sh | profili, ruoli, utenti con password e quote (con conferma) |\n");
         l.append("| 9 | TARGET | 50_import.sh | import Data Pump |\n");

@@ -1,6 +1,6 @@
 #!/bin/bash
 # TARGET, come oracle. Import via network_link (nessun file di dump). Chiede la password di __TGT_DB_USER__.
-# Prima: 30_tgt_directory.sh, 25_tgt_dblink.sql, 35_tgt_tablespace.sql.
+# Prima: 30_tgt_directory.sh, 25_tgt_dblink.sh, 35_tgt_tablespace.sql.
 # Lo SCN si legge dal sorgente attraverso il db link, collegandosi al target come __TGT_DB_USER__@__TGT_TNS__
 # (lo stesso percorso che usa impdp: cosi' il db link e' quello del PDB giusto).
 set -u
@@ -19,7 +19,7 @@ SQL
   if [ -z "$SCN" ]; then
     echo "SCN dal sorgente non disponibile. Risposta di sqlplus:"
     printf '%s\n' "$OUT" | sed 's#/[^@ ]*@#/***@#' | head -15
-    echo "Controllare: passo 25_tgt_dblink.sql eseguito nel PDB giusto, db link __DBLINK__ pubblico, password, TNS __TGT_TNS__."
+    echo "Controllare: passo 25_tgt_dblink.sh eseguito nel PDB giusto, db link __DBLINK__ pubblico, password, TNS __TGT_TNS__."
     exit 1
   fi
   echo "SCN usato: $SCN"

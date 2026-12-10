@@ -34,7 +34,7 @@ public final class Steps {
         s.add(new Step("30_tgt_directory.sh", "TGT", "Crea cartella e directory object", false, false));
         s.add(new Step("35_tgt_tablespace.sql", "TGT", "Crea i tablespace mancanti", false, false));
         s.add(new Step("38_tgt_pulizia.sql", "TGT", "Mostra gli utenti in conflitto (nessun drop)", false, false));
-        if (!dump) s.add(new Step("25_tgt_dblink.sql", "TGT", "Crea il db link verso il sorgente (chiede la password)", false, true));
+        if (!dump) s.add(new Step("25_tgt_dblink.sh", "TGT", "Crea il db link verso il sorgente (usa la password del sorgente)", false, true));
         if (k.hasDdl) s.add(new Step("36_tgt_ddl.sh", "TGT", "Crea profili, ruoli e utenti dal DDL (con conferma)", false, true));
         if (dump && k.hasExtra) s.add(new Step("55_import_extra.sh", "TGT", "Import di ruoli, profili, db link (con conferma)", false, true));
         s.add(new Step("50_import.sh", "TGT", "Import Data Pump (chiede la password)", false, true));
