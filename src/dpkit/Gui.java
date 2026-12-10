@@ -73,6 +73,8 @@ final class Gui {
                     public void windowClosing(java.awt.event.WindowEvent e) { app.saveSettings(); }
                 });
                 f.setVisible(true);
+                if (!new File(System.getProperty("user.home"), ".dpkit_guida_vista").exists())
+                    SwingUtilities.invokeLater(new Runnable() { public void run() { app.showGuide(true); } });
             }
         });
     }
@@ -99,50 +101,54 @@ final class Gui {
     }
 
     private static final Object[][] SECTIONS = {
-        {"Connessioni", new Def[] {
-            new Def("SRC_TNS", "Connessione al sorgente", "host:porta/servizio oppure alias di tnsnames.ora. Per un PDB serve il service del PDB", ""),
-            new Def("TGT_TNS", "Connessione al target", "come sopra, ma vista dal sorgente (in modalità dump serve a 20_export e 50_import)", ""),
-            new Def("TGT_HOST", "IP del target", "raggiungibile dal sorgente; non l'IP NAT di VirtualBox (10.0.2.15)", ""),
+        {"Essenziale", new Def[] {
+            new Def("APP_SCHEMA", "Schemi da migrare", "I nomi degli schemi (gli utenti proprietari delle tabelle) separati da virgola, per esempio HR,SALES. Con 'Raccogli' si compilano da soli.", ""),
+            new Def("METODO", "Come migrare", "Con file dump: esporta in file, li copia sul server di destinazione e li importa (adatto a database grandi). Diretto via db link: importa leggendo direttamente dal sorgente, senza file (adatto a database piccoli o medi).", "dump", "dump", "network"),
+            new Def("PARALLEL", "Velocita' (parallelismo)", "Quanti processi lavorano insieme. Un numero (2, 4...) oppure auto = in base alle CPU del server, massimo 8. In dubbio lascia il valore proposto.", "2"),
+            new Def("DUMP_FILE", "Nome del lavoro", "Serve a dare un nome ai file e al log. Vuoto = automatico (schema + data di oggi).", ""),
         }},
-        {"Cosa migrare", new Def[] {
-            new Def("APP_SCHEMA", "Schemi", "separati da virgola", ""),
-            new Def("DUMP_FILE", "Nome del dump", "senza estensione", ""),
-            new Def("DP_DIR", "Directory object", "", "DP_DIR"),
-            new Def("DP_PATH", "Cartella sul sorgente", "dove l'export scrive i dump. Con network serve solo per i piccoli file DDL (ruoli, profili, grant): vuoto = non li porta", ""),
-            new Def("TGT_DP_PATH", "Cartella sul target", "dove arrivano i dump (con network: solo il log dell'import)", ""),
-            new Def("PARALLEL", "Parallelismo", "numero fisso (proposto in base alle CPU del server piu' piccolo) oppure auto = CPU del server al momento dell'export/import, massimo 8", "2"),
-            new Def("FILESIZE", "Dimensione dei file dump", "", "5G"),
-            new Def("SCN", "SCN", "indicativo: 20_export riprende quello fresco", ""),
+        {"Connessioni", new Def[] {
+            new Def("SRC_TNS", "Database sorgente", "Come ci si collega al database di partenza: host:porta/servizio (per esempio 192.168.1.10:1521/orcl) oppure un alias di tnsnames.ora. Per un PDB serve il servizio del PDB, non quello del CDB.", ""),
+            new Def("TGT_TNS", "Database target", "Come ci si collega al database di destinazione, nello stesso formato. Deve funzionare dal server su cui gira l'import.", ""),
+            new Def("TGT_HOST", "Server target (IP)", "L'IP del server di destinazione, raggiungibile dal sorgente (non 10.0.2.15 se la scheda di VirtualBox e' NAT). Serve per copiare i file.", ""),
         }},
         {"Tablespace sul target", new Def[] {
-            new Def("TS_LIST", "Tablespace (NOME:MB)", "NOME:MB, temporanei NOME:MB:T; ricavati dal sorgente; vuoto = nessuno da creare", ""),
-            new Def("TGT_DF_DIR", "Cartella dei datafile", "vuoto = OMF; per ASM senza OMF: +DISKGROUP", ""),
+            new Def("TS_LIST", "Tablespace da creare", "NOME:MB, separati da virgola (i temporanei NOME:MB:T). Con 'Raccogli' si compila da solo. Vuoto = nessun tablespace da creare.", ""),
+            new Def("TGT_DF_DIR", "Dove creare i datafile", "Vuoto = Oracle sceglie da solo (OMF). Con ASM senza OMF scrivi +NOMEDISKGROUP.", ""),
         }},
-        {"Opzioni", new Def[] {
-            new Def("METODO", "Metodo", "dump = export su file; network = import diretto via db link (non serve la cartella sul sorgente)", "dump", "dump", "network"),
-            new Def("DBLINK", "Nome del db link", "solo per il metodo network", ""),
-            new Def("DB_USER", "Utente Data Pump (sorgente)", "", "system"),
-            new Def("TGT_DB_USER", "Utente Data Pump sul target", "vuoto = lo stesso del sorgente", ""),
-            new Def("SSH_USER", "Utente per la copia scp", "", "oracle"),
-            new Def("CONTENT", "Contenuto", "all = dati e struttura; metadata_only = solo struttura", "all", "all", "metadata_only", "data_only"),
-            new Def("TABLE_EXISTS_ACTION", "Se la tabella esiste", "", "skip", "skip", "append", "truncate", "replace"),
-            new Def("ROLES_SCOPE", "Ruoli da portare", "utenti = solo i ruoli assegnati agli utenti e i ruoli dei ruoli; oggetti = anche quelli con grant sugli oggetti degli schemi; tutti = tutti i ruoli custom", "utenti", "utenti", "oggetti", "tutti"),
-            new Def("INCLUDE_DDL", "Profili, ruoli, utenti e grant (DDL)", "ricrea utenti con password, quote e grant dei ruoli (con i remap i nomi vengono riscritti)", "yes", "yes", "no"),
-            new Def("INCLUDE_EXTRA", "Ruoli, profili, db link", "esporta e importa anche questi", "yes", "yes", "no"),
-            new Def("REMAP_SCHEMA", "Remap schema", "VECCHIO:NUOVO, separati da virgola", ""),
-            new Def("REMAP_TABLESPACE", "Remap tablespace", "VECCHIO:NUOVO, separati da virgola", ""),
+        {"Cosa portare", new Def[] {
+            new Def("CONTENT", "Dati e struttura", "all = dati e struttura; metadata_only = solo la struttura (senza righe); data_only = solo i dati.", "all", "all", "metadata_only", "data_only"),
+            new Def("TABLE_EXISTS_ACTION", "Se la tabella esiste gia' sul target", "skip = la salta (non tocca niente); append = aggiunge le righe; truncate = svuota e ricarica; replace = la ricrea.", "skip", "skip", "append", "truncate", "replace"),
+            new Def("INCLUDE_DDL", "Utenti, ruoli, profili e grant", "yes = ricrea sul target gli utenti (con password e quote), i ruoli custom, i profili e i grant, anche quelli ricevuti su oggetti di altri schemi. Consigliato.", "yes", "yes", "no"),
+            new Def("ROLES_SCOPE", "Quali ruoli portare", "utenti = i ruoli assegnati agli utenti degli schemi (e i ruoli contenuti); oggetti = anche i ruoli con grant sugli oggetti degli schemi; tutti = tutti i ruoli custom.", "utenti", "utenti", "oggetti", "tutti"),
+            new Def("INCLUDE_EXTRA", "Ruoli, profili e db link (con dump)", "Solo col metodo dump: esporta e importa anche questi oggetti a livello di database.", "yes", "yes", "no"),
+            new Def("REMAP_SCHEMA", "Rinomina schemi", "VECCHIO:NUOVO, separati da virgola. Vuoto = stessi nomi.", ""),
+            new Def("REMAP_TABLESPACE", "Rinomina tablespace", "VECCHIO:NUOVO, separati da virgola. Vuoto = stessi nomi.", ""),
+        }},
+        {"Cartelle e directory Oracle (di solito automatiche)", new Def[] {
+            new Def("DP_PATH", "Cartella sul server sorgente", "Dove si scrivono i file del lavoro (dump o DDL). Vuoto = /tmp/dpkit_<nome>. Con 'Raccogli' si propone una cartella nella home di oracle. Per grandi volumi scegli un disco capiente.", ""),
+            new Def("TGT_DP_PATH", "Cartella sul server target", "Dove arrivano i file e dove finisce il log dell'import. Vuoto = la stessa del sorgente.", ""),
+            new Def("DP_DIR", "Nome del directory object", "Il nome con cui Oracle conosce la cartella. Non usare DATA_PUMP_DIR: in un PDB non si puo' ridefinire.", "DP_DIR"),
+            new Def("TGT_DP_DIR", "Directory object sul target", "Vuoto = lo stesso nome del sorgente.", ""),
+            new Def("FILESIZE", "Dimensione massima di ogni file dump", "Solo col metodo dump. Per esempio 5G.", "5G"),
+            new Def("SCN", "SCN", "Indicativo: il passo di export prende da solo quello aggiornato. Puoi lasciarlo com'e'.", ""),
+        }},
+        {"Utenti e db link", new Def[] {
+            new Def("DB_USER", "Utente Data Pump sul sorgente", "L'utente con cui si fa l'export e con cui si crea il db link. Di solito system.", "system"),
+            new Def("TGT_DB_USER", "Utente Data Pump sul target", "Vuoto = lo stesso del sorgente.", ""),
+            new Def("SSH_USER", "Utente per la copia dei file", "L'utente con cui si copiano i file tra i server (scp). Di solito oracle.", "oracle"),
+            new Def("DBLINK", "Nome del db link", "Solo col metodo diretto: il db link viene creato dal toolkit con questo nome. Vuoto = DBLINK_DP.", ""),
         }},
         {"Opzioni avanzate", new Def[] {
-            new Def("FLASHBACK", "Consistenza", "scn = export consistente", "scn", "scn", "none"),
-            new Def("COMPRESSION", "Compressione", "all richiede Advanced Compression", "none", "none", "metadata_only", "all"),
-            new Def("EXCLUDE_STATS", "Escludi statistiche", "", "yes", "yes", "no"),
-            new Def("DISABLE_ARCHIVE_LOGGING", "Disabilita archive log in import", "NON con uno standby sul target", "no", "no", "yes"),
-            new Def("ENCRYPTION", "Dump cifrato", "obbligatorio con dati TDE", "no", "no", "yes"),
-            new Def("SRC_RAC", "Sorgente RAC", "TRUE aggiunge cluster=n", "", "", "TRUE", "FALSE"),
-            new Def("TGT_VERSION", "version= dell'export", "solo se il target ha compatible più basso", ""),
-            new Def("TGT_DP_DIR", "Directory object sul target", "vuoto = lo stesso del sorgente", ""),
-            new Def("EXTRA_EXPDP", "Parametri extra expdp", "es: exclude=table:\"IN ('LOG')\"", ""),
-            new Def("EXTRA_IMPDP", "Parametri extra impdp", "", ""),
+            new Def("FLASHBACK", "Consistenza dei dati", "scn = i dati sono tutti allo stesso istante anche se il database e' in uso (consigliato); none = nessuna garanzia.", "scn", "scn", "none"),
+            new Def("COMPRESSION", "Compressione dei dump", "none = nessuna; all richiede la licenza Advanced Compression.", "none", "none", "metadata_only", "all"),
+            new Def("EXCLUDE_STATS", "Escludi le statistiche", "yes = non porta le statistiche (si ricalcolano a fine import).", "yes", "yes", "no"),
+            new Def("DISABLE_ARCHIVE_LOGGING", "Import senza archive log", "yes = piu' veloce, ma NON usarlo se il target ha uno standby.", "no", "no", "yes"),
+            new Def("ENCRYPTION", "Dump cifrato", "Obbligatorio se i dati sono cifrati con TDE.", "no", "no", "yes"),
+            new Def("SRC_RAC", "Il sorgente e' un RAC", "TRUE = l'export gira su un solo nodo (cluster=n). Con 'Raccogli' si compila da solo.", "", "", "TRUE", "FALSE"),
+            new Def("TGT_VERSION", "Versione di destinazione", "Solo se il target ha una versione piu' bassa del sorgente (parametro version= dell'export).", ""),
+            new Def("EXTRA_EXPDP", "Parametri extra per l'export", "Opzioni di expdp in piu', per esempio exclude=table:\"IN ('LOG')\"", ""),
+            new Def("EXTRA_IMPDP", "Parametri extra per l'import", "Opzioni di impdp in piu'.", ""),
         }},
     };
 
@@ -303,7 +309,7 @@ final class Gui {
         final List<Theme.Collapsible> secBoxes = new ArrayList<Theme.Collapsible>();
         final List<Theme.TabItem> topTabs = new ArrayList<Theme.TabItem>();
         final JLabel helpLbl = new JLabel();
-        static final Set<String> FULL = new HashSet<String>(java.util.Arrays.asList("APP_SCHEMA", "TS_LIST", "REMAP_SCHEMA", "REMAP_TABLESPACE", "EXTRA_EXPDP", "EXTRA_IMPDP"));
+        static final Set<String> FULL = new HashSet<String>(java.util.Arrays.asList("APP_SCHEMA", "METODO", "TS_LIST", "REMAP_SCHEMA", "REMAP_TABLESPACE", "EXTRA_EXPDP", "EXTRA_IMPDP"));
         final Session session = new Session(this);
         final ExecutorService pool = Executors.newSingleThreadExecutor(new ThreadFactory() {
             public Thread newThread(Runnable r) { Thread t = new Thread(r, "lavoro"); t.setDaemon(true); return t; }
@@ -332,9 +338,9 @@ final class Gui {
             { File f = workDir; folderLbl.setText(f.getName().isEmpty() ? f.getAbsolutePath() : f.getName()); folderLbl.setToolTipText(f.getAbsolutePath()); }
 
             tabs.addTab("Lavori", "I tuoi lavori", "Ogni kit generato resta qui, anche dopo aver chiuso il programma: scegli un lavoro e riprendi da dove eri rimasto.", buildJobsTab());
-            tabs.addTab("Raccogli", "1 \u00b7 Raccogli", "Dove si trovano i due database: leggo versione, charset, schemi e storage (sola lettura).", buildCollectTab());
-            tabs.addTab("Configura", "2 \u00b7 Configura", "Controlla i parametri proposti e genera il kit di script.", buildConfigTab());
-            tabs.addTab("Esegui", "3 \u00b7 Esegui", "Spunta i passi ed eseguili. Lo stato resta salvato: puoi chiudere e riprendere da Lavori. Doppio clic su un passo = report errori.", buildRunTab());
+            tabs.addTab("Raccogli", "1 \u00b7 Raccogli", "Passo 1 di 3: dimmi dove stanno il database di partenza (sorgente) e quello di arrivo (target). Il programma li legge e propone i valori.", buildCollectTab());
+            tabs.addTab("Configura", "2 \u00b7 Configura", "Passo 2 di 3: controlla i valori proposti, soprattutto Essenziale e Connessioni. Il resto e' gia' pronto. Poi premi Genera kit.", buildConfigTab());
+            tabs.addTab("Esegui", "3 \u00b7 Esegui", "Passo 3 di 3: esegui i passi in ordine (sono gia' tutti spuntati). Lo stato resta salvato: puoi chiudere e riprendere da Lavori. Doppio clic su un passo = cosa e' successo.", buildRunTab());
 
             // ---- console (scura)
             console.setEditable(false);
@@ -458,7 +464,9 @@ final class Gui {
             JPanel left = new JPanel(new BorderLayout(26, 0));
             left.add(brand, BorderLayout.WEST); left.add(row, BorderLayout.CENTER);
 
-            JButton rep = Theme.button("Report errori", "ghost"), con = Theme.button("Console", "ghost");
+            JButton rep = Theme.button("Report errori", "ghost"), con = Theme.button("Console", "ghost"), gui = Theme.button("Guida", "ghost");
+            gui.setToolTipText("Come si usa, in quattro passi");
+            gui.addActionListener(e -> showGuide(false));
             rep.setToolTipText("Report per passo: esito, durata, cause probabili e output");
             con.setToolTipText("Mostra o nasconde la console con l'output");
             rep.addActionListener(e -> showReport(-1));
@@ -476,7 +484,7 @@ final class Gui {
             folderBtn.setText("Cartella: " + folderLbl.getText()); folderBtn.setToolTipText(folderLbl.getToolTipText());
             folderBtn.setIcon(Theme.arrow(true, Theme.MUTED)); folderBtn.setHorizontalTextPosition(SwingConstants.LEFT); folderBtn.setIconTextGap(8);
             JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
-            right.add(statusLbl); right.add(progress); right.add(rep); right.add(con); right.add(folderBtn);
+            right.add(statusLbl); right.add(progress); right.add(gui); right.add(rep); right.add(con); right.add(folderBtn);
             bar.add(left, BorderLayout.WEST); bar.add(right, BorderLayout.EAST);
             return bar;
         }
@@ -694,6 +702,38 @@ final class Gui {
             } catch (IOException ignored) {
                 // non bloccante
             }
+        }
+
+        /** Guida in quattro passi: all'avvio la prima volta, poi dal pulsante Guida. */
+        void showGuide(boolean first) {
+            String h = "<html><body style='width:520px;font-family:sans-serif'>"
+                + "<h2 style='margin:0 0 6px 0'>Come si usa</h2>"
+                + "<p>Questo programma sposta uno o piu' <b>schemi</b> Oracle da un database a un altro con Data Pump, "
+                + "e poi controlla che sia arrivato tutto. Non serve conoscere i comandi: segui le schede in alto.</p>"
+                + "<p><b>1 - Raccogli.</b> Indica dove stanno i due database: questo computer (se ci sei sopra, come utente oracle) "
+                + "oppure un server raggiunto via SSH con chiave. Premi <i>Raccogli</i>: il programma legge i valori da solo "
+                + "(servizi, tablespace, RAC, cartelle) e li propone.</p>"
+                + "<p><b>2 - Configura.</b> Controlla solo <i>Essenziale</i> e <i>Connessioni</i>: schemi da migrare, come migrare e i due database. "
+                + "Tutto il resto ha un valore gia' pronto. Poi <i>Genera kit</i>.</p>"
+                + "<p><b>3 - Esegui.</b> Seleziona i passi e premi <i>Esegui selezionati</i>, oppure "
+                + "<i>Esegui in autonomia sul server</i> per lasciar girare tutto anche a PC spento. "
+                + "Le password te le chiede il programma al momento: non vengono mai salvate.</p>"
+                + "<p><b>4 - Controlla.</b> I passi di confronto dicono se righe e oggetti coincidono. "
+                + "<i>Report errori</i> spiega ogni errore e se e' grave. A fine lavoro: <i>Altro &gt; Pulizia a fine lavoro</i>.</p>"
+                + "<p><b>Quale metodo scegliere?</b> <i>Con file dump</i> per database grandi o reti lente. "
+                + "<i>Diretto via db link</i> per database piccoli o medi: niente file, meno passi.</p>"
+                + "<p style='color:#666'>I passi che modificano qualcosa chiedono conferma. Se ti blocchi, apri la <i>Console</i>.</p>"
+                + "</body></html>";
+            javax.swing.JEditorPane ep = new javax.swing.JEditorPane("text/html", h);
+            ep.setEditable(false); ep.setOpaque(false);
+            JScrollPane sp = new JScrollPane(ep);
+            sp.setPreferredSize(new Dimension(580, 440)); sp.setBorder(null);
+            JCheckBox no = new JCheckBox("Non mostrare piu' all'avvio");
+            no.setSelected(first);
+            JPanel pn = new JPanel(new BorderLayout(0, 6));
+            pn.add(sp, BorderLayout.CENTER); pn.add(no, BorderLayout.SOUTH);
+            JOptionPane.showMessageDialog(root, pn, "Guida", JOptionPane.PLAIN_MESSAGE);
+            if (no.isSelected()) { try { new File(System.getProperty("user.home"), ".dpkit_guida_vista").createNewFile(); } catch (IOException ignored) { } }
         }
 
         void chooseWorkDir() {
@@ -1042,7 +1082,7 @@ final class Gui {
         JComponent buildCollectTab() {
             JPanel p = new JPanel(new BorderLayout(0, 14));
             p.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
-            p.add(Theme.note("<b>Raccogli</b> legge versione, charset, schemi e storage (sola lettura, senza password). Hai gia' i <b>valori_*.env</b>? Usa <b>Carica file</b>."), BorderLayout.NORTH);
+            p.add(Theme.note("<b>Su questo computer</b> se sei collegato al server dove gira Oracle (come utente oracle); <b>Via SSH</b> se lavori da un altro computer. ORACLE_SID e ORACLE_HOME si possono lasciare vuoti: si usano quelli gia' impostati. <b>Raccogli valori</b> legge solo (nessuna modifica, nessuna password). Hai gia' i file <b>valori_*.env</b>? <b>Carica file</b>."), BorderLayout.NORTH);
             JPanel grid = new JPanel(new GridLayout(1, 2, 18, 0));
             grid.add(side(srcForm, srcStatus, true));
             grid.add(side(tgtForm, tgtStatus, false));
@@ -1257,8 +1297,16 @@ final class Gui {
             for (int di = 0; di < defs.length; di++) {
                 Def d = defs[di];
                 JComponent comp;
-                if (d.options.length > 0) comp = new JComboBox<String>(d.options);
-                else comp = new JTextField(10);
+                if (d.options.length > 0) {
+                    JComboBox<String> cb = new JComboBox<String>(d.options);
+                    if (d.key.equals("METODO")) cb.setRenderer(new javax.swing.DefaultListCellRenderer() {
+                        @Override public Component getListCellRendererComponent(javax.swing.JList<?> l, Object v, int i, boolean sel, boolean foc) {
+                            String t = "dump".equals(v) ? "Con file dump: esporta, copia e importa (database grandi)" : "network".equals(v) ? "Diretto via db link: senza file (database piccoli o medi)" : String.valueOf(v);
+                            return super.getListCellRendererComponent(l, t, i, sel, foc);
+                        }
+                    });
+                    comp = cb;
+                } else comp = new JTextField(10);
                 comp.setPreferredSize(new Dimension(180, 30));
                 comp.setToolTipText(d.hint.isEmpty() ? null : d.hint);
                 fields.put(d.key, comp);
@@ -1363,8 +1411,22 @@ final class Gui {
                 saveSettings();
                 if (switchTab) tabs.setSelectedIndex(3);
                 refreshJobs();
+            } catch (Generator.MissingException e) {
+                StringBuilder nm = new StringBuilder();
+                String firstKey = null;
+                for (String k : e.keys) {
+                    for (Object[] sec : SECTIONS) for (Def d : (Def[]) sec[1]) if (d.key.equals(k)) {
+                        if (nm.length() > 0) nm.append(", ");
+                        nm.append(d.label);
+                        if (firstKey == null) firstKey = k;
+                        for (int si = 0; si < SECTIONS.length && si < secBoxes.size(); si++) if (SECTIONS[si] == sec) secBoxes.get(si).setOpen(true);
+                    }
+                }
+                final JComponent target = firstKey == null ? null : fields.get(firstKey);
+                if (target != null) javax.swing.SwingUtilities.invokeLater(() -> { target.scrollRectToVisible(target.getBounds()); target.requestFocusInWindow(); });
+                JOptionPane.showMessageDialog(root, "Manca ancora: " + nm + ".\nCompila il campo evidenziato (il primo e' gia' selezionato) e premi di nuovo Genera kit.", "Manca qualcosa", JOptionPane.WARNING_MESSAGE);
             } catch (IllegalArgumentException e) {
-                JOptionPane.showMessageDialog(root, e.getMessage(), "Mancano dei valori", JOptionPane.WARNING_MESSAGE);
+                JOptionPane.showMessageDialog(root, e.getMessage(), "Valore non valido", JOptionPane.WARNING_MESSAGE);
             } catch (IOException e) {
                 info("Errore di scrittura: " + e.getMessage());
             }

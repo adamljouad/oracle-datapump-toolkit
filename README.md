@@ -1,12 +1,35 @@
-# Oracle Data Pump Toolkit 3.3.0
+# Oracle Data Pump Toolkit 3.4.0
 
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
 
+## Come si usa (5 minuti)
+
+**Cosa serve:** Java 8 o successivo sul computer da cui lanci il programma (`java -jar DataPumpToolkit.jar`, oppure `avvia.sh` / `Avvia.bat`). I due database sono Oracle su Linux. Si lavora come utente `oracle`, sul server stesso oppure da un altro computer via SSH con chiave.
+
+**Cosa fa:** sposta uno o piu' schemi da un database (sorgente) a un altro (target) con Data Pump, poi controlla che sia arrivato tutto.
+
+1. **Raccogli.** Scegli dove stanno i due database (questo computer o via SSH). `ORACLE_SID` e `ORACLE_HOME` si possono lasciare vuoti: si usano quelli gia' impostati. Premi *Raccogli valori*.
+2. **Configura.** Controlla solo *Essenziale* (schemi, metodo) e *Connessioni*. Tutto il resto ha un valore gia' pronto. Premi *Genera kit*.
+3. **Esegui.** I passi sono gia' spuntati: premi *Esegui selezionati* oppure *Esegui in autonomia sul server*. Le password le chiede il programma e non vengono salvate.
+4. **Controlla.** I passi di confronto dicono se righe e oggetti coincidono; *Report errori* spiega ogni errore. A fine lavoro: *Altro > Pulizia a fine lavoro*.
+
+**Quale metodo?** *Con file dump* per database grandi o reti lente. *Diretto via db link* per database piccoli o medi: niente file, meno passi.
+
+Se ti blocchi, il pulsante *Guida* in alto ripete questi passi e la *Console* mostra cosa sta succedendo.
+
+## Novita' 3.4.0 - pensato per chi non conosce il programma
+
+- **Guida** in quattro passi: compare al primo avvio e si riapre dal pulsante *Guida*.
+- **Configura** riorganizzata: in cima solo *Essenziale* e *Connessioni*; cartelle, utenti e opzioni avanzate sono in sezioni a parte, con etichette e aiuti in italiano semplice.
+- **Niente piu' campi obbligatori oscuri**: cartelle (`DP_PATH`, `TGT_DP_PATH`), nome del lavoro e nome del db link si propongono da soli. Bastano schemi, i due database e l'IP del target. *Raccogli* propone una cartella nella home dell'utente oracle.
+- Se manca qualcosa, il programma apre la sezione giusta e seleziona il campo, invece di mostrare il nome tecnico della variabile.
+- Il campo *Come migrare* spiega i due metodi (con file dump / diretto via db link).
+
 ## Novita' 3.3.0 - ruoli, profili e grant anche con il metodo network
 
 - Con **METODO=network** e `INCLUDE_DDL=yes` il kit ora porta anche profili, ruoli custom, utenti (con password e quote) e i grant, compresi quelli ricevuti sugli oggetti di altri schemi. Usa gli stessi passi del metodo dump: `26_export_ddl.sql` sul sorgente, `40_copia.sh` (copia solo i piccoli file DDL), `36_tgt_ddl.sh` prima dell'import e `56_tgt_grant_ruoli.sh` dopo.
-- Serve **DP_PATH**: una cartella sul sorgente dove finiscono solo i file DDL, e `TGT_HOST` per copiarli. Se `DP_PATH` e' vuoto, il kit network resta com'era (nessun DDL) e mostra un avviso.
+- Serve `TGT_HOST` per copiare i file DDL (una cartella sul sorgente dove finiscono, proposta in automatico). Con `INCLUDE_DDL=no` il kit network non porta ruoli e grant e mostra un avviso.
 - I file DDL contengono hash delle password: i passi 90 e 95 li cancellano a fine lavoro.
 
 ## Novita' 3.2.7

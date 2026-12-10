@@ -112,6 +112,12 @@ public final class Generator {
      * @param cfgText testo del config.env
      * @param outDir  nome della cartella del kit; vuoto = "kit_" + DUMP_FILE
      */
+    /** Valori obbligatori mancanti: la finestra apre la sezione giusta e seleziona il primo campo. */
+    public static final class MissingException extends IllegalArgumentException {
+        public final List<String> keys;
+        MissingException(List<String> keys, String msg) { super(msg); this.keys = keys; }
+    }
+
     public static Kit generate(String cfgName, String cfgText, String outDir) {
         Map<String, String> C = Env.parseConfig(cfgText);
         Kit kit = new Kit();
@@ -127,12 +133,13 @@ public final class Generator {
         String tgtDpDir = g(C, "TGT_DP_DIR", dpDir);
         String tgtDpPath = g(C, "TGT_DP_PATH", dpPath);
         String dump = g(C, "DUMP_FILE", "");
+        boolean tgtPathGiven = !g(C, "TGT_DP_PATH", "").isEmpty();
         String par = g(C, "PARALLEL", "2");
         boolean parAuto = par.equalsIgnoreCase("auto");
         String fsize = g(C, "FILESIZE", "5G");
         String scn = g(C, "SCN", "");
         String srcRac = g(C, "SRC_RAC", "");
-        String dblink = g(C, "DBLINK", "");
+        String dblink = g(C, "DBLINK", "DBLINK_DP");
         String flashback = g(C, "FLASHBACK", "scn");
         String comp = g(C, "COMPRESSION", "none");
         String exstats = g(C, "EXCLUDE_STATS", "yes");
@@ -152,28 +159,29 @@ public final class Generator {
         String encr = g(C, "ENCRYPTION", "no");
         String app = joinSchemas(g(C, "APP_SCHEMA", ""));
 
+        // ---- valori che si propongono da soli quando mancano
+        if (dump.isEmpty() && !app.isEmpty()) {
+            String first = app.split(",")[0].replace("'", "").trim().toLowerCase();
+            dump = first + "_" + new java.text.SimpleDateFormat("yyyyMMdd").format(new java.util.Date());
+        }
+        boolean pathAuto = dpPath.isEmpty();
+        if (dpPath.isEmpty()) dpPath = "/tmp/dpkit_" + dump;
+        if (!tgtPathGiven) tgtDpPath = dpPath;
+        if (pathAuto) kit.warnings.add("Nota: nessuna cartella indicata, uso " + dpPath + " (sia sul sorgente sia sul target). Va bene per prove e DB piccoli; per grandi volumi indica una cartella su un disco capiente.");
+
         // ---- controlli
         List<String> miss = new ArrayList<String>();
         if (app.isEmpty()) miss.add("APP_SCHEMA");
         if (srcTns.isEmpty()) miss.add("SRC_TNS");
         if (tgtTns.isEmpty()) miss.add("TGT_TNS");
-        if (dump.isEmpty()) miss.add("DUMP_FILE");
         if (!metodo.equals("dump") && !metodo.equals("network"))
             throw new IllegalArgumentException("METODO deve essere dump oppure network (trovato: " + metodo + ")");
         // network: nessun dump. La cartella sul sorgente serve solo per i piccoli file DDL (ruoli, profili, utenti, grant), se indicata
-        boolean ddlOn = incDdl.equals("yes") && (metodo.equals("dump") || !dpPath.isEmpty());
+        boolean ddlOn = incDdl.equals("yes");
         boolean srcDir = metodo.equals("dump") || ddlOn;
-        if (metodo.equals("dump")) {
-            if (dpPath.isEmpty()) miss.add("DP_PATH");
-            if (tgtHost.isEmpty()) miss.add("TGT_HOST");
-        } else {
-            if (tgtDpPath.isEmpty()) miss.add("TGT_DP_PATH");
-            if (dblink.isEmpty()) miss.add("DBLINK");
-            if (ddlOn && tgtHost.isEmpty()) miss.add("TGT_HOST");
-        }
+        if (tgtHost.isEmpty() && (metodo.equals("dump") || ddlOn)) miss.add("TGT_HOST");
         if (!miss.isEmpty())
-            throw new IllegalArgumentException("Mancano questi valori in " + cfgName + ": " + String.join(" ", miss)
-                + "\nMetodo attuale: " + metodo + (metodo.equals("dump") ? " (export su file: serve la cartella sul sorgente). Per l'import via db link imposta Metodo = network nella sezione Opzioni." : "."));
+            throw new MissingException(miss, "Mancano questi valori in " + cfgName + ": " + String.join(" ", miss));
         if (tgtHost.equals("10.0.2.15"))
             kit.warnings.add("ATTENZIONE: TGT_HOST=10.0.2.15 e' l'IP NAT di VirtualBox: dal sorgente non e' raggiungibile.");
         if (comp.equals("all")) kit.warnings.add("ATTENZIONE: COMPRESSION=all richiede la licenza Advanced Compression.");
@@ -181,7 +189,7 @@ public final class Generator {
             kit.warnings.add("ATTENZIONE: DATA_PUMP_DIR e' un directory object di Oracle: in un PDB non si puo' ridefinire (ORA-65040) e il toolkit non puo' puntarlo alla tua cartella. Usa un altro nome, per esempio DP_DIR.");
         if (metodo.equals("network")) {
             kit.warnings.add("Nota (METODO=network): non ci sono dump. Il db link deve usare un utente con DATAPUMP_EXP_FULL_DATABASE sul sorgente e il passo 25_tgt_dblink.sh lo crea PUBBLICO. Il parallelismo vale solo per i dati, non per i metadati.");
-            if (!ddlOn) kit.warnings.add("ATTENZIONE: ruoli custom, profili e grant ricevuti da altri schemi NON vengono portati (l'import li lascia fuori e le viste che dipendono dai grant risultano invalide). Per portarli lascia INCLUDE_DDL=yes e indica DP_PATH: una cartella sul sorgente dove finiscono solo i piccoli file DDL.");
+            if (!ddlOn) kit.warnings.add("ATTENZIONE: ruoli custom, profili e grant ricevuti da altri schemi NON vengono portati (l'import li lascia fuori e le viste che dipendono dai grant risultano invalide). Per portarli imposta INCLUDE_DDL=yes (i piccoli file DDL passano da una cartella sul sorgente).");
             if (!flashback.equals("scn")) kit.warnings.add("ATTENZIONE: con METODO=network e FLASHBACK=none i dati letti attraverso il link possono essere incoerenti se il sorgente e' in uso.");
         }
         if (disarch.equals("yes")) kit.warnings.add("ATTENZIONE: DISABLE_ARCHIVE_LOGGING=yes: non usarlo se il target ha uno standby.");

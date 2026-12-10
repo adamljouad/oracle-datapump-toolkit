@@ -105,6 +105,8 @@ fi
 
 DP_DIR="DP_DIR"; DP_PATH=""
 if [ -n "$DPDIR_RAW" ]; then DP_DIR="${DPDIR_RAW%%|*}"; DP_PATH="${DPDIR_RAW#*|}"; fi
+# nessun directory object utilizzabile: si propone una cartella nella home dell'utente oracle (di sicuro scrivibile)
+[ -z "$DP_PATH" ] && DP_PATH="${HOME:-/tmp}/dpkit_dump"
 
 # servizi attivi e porta del listener: servono solo a proporre SRC_TNS/TGT_TNS (se la query fallisce restano vuoti)
 SERVICES=$(sqlplus -s / as sysdba 2>/dev/null <<'EOSQL'
