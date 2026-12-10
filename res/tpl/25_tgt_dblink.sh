@@ -11,7 +11,7 @@ case "$PW" in
 esac
 sqlplus -s / as sysdba <<SQL
 whenever sqlerror exit failure
-set verify off feedback off linesize 200
+set define off verify off feedback off linesize 200
 select 'Si sta lavorando nel container: ' || sys_context('USERENV','CON_NAME') from dual;
 begin execute immediate 'drop public database link __DBLINK__'; exception when others then null; end;
 /
@@ -20,5 +20,9 @@ select 'link ok, versione sorgente: ' || version from v\$instance@__DBLINK__;
 select 'segmenti degli schemi sul sorgente: ' || count(*) from dba_segments@__DBLINK__ where owner in (__SCHEMA_IN__);
 SQL
 rc=$?
-[ $rc -eq 0 ] || echo "ERRORE: db link non creato o non funzionante (vedi ORA- sopra)."
+if [ $rc -ne 0 ]; then
+  echo "ERRORE: db link non creato o non funzionante (vedi ORA- sopra)."
+  echo "ORA-01017 = la password di __DB_USER__ sul SORGENTE non e' corretta (quella del sorgente, non del target)."
+  echo "ORA-12514/12541 = il servizio o l'host __SRC_TNS__ non e' raggiungibile da questo server. Prova: sqlplus __DB_USER__@__SRC_TNS__"
+fi
 exit $rc

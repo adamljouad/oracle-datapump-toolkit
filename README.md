@@ -1,4 +1,4 @@
-# Oracle Data Pump Toolkit 3.5.0
+# Oracle Data Pump Toolkit 3.5.1
 
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
@@ -17,6 +17,10 @@ Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra 
 **Quale metodo?** *Con file dump* per database grandi o reti lente. *Diretto via db link* per database piccoli o medi: niente file, meno passi.
 
 Se ti blocchi, il pulsante *Guida* in alto ripete questi passi e la *Console* mostra cosa sta succedendo.
+
+## Novita' 3.5.1
+
+- Passo 25 (db link): password con `&` ora funzionano; se il link non si crea, il messaggio spiega la causa (ORA-01017 = password del sorgente, ORA-12514 = servizio non raggiungibile dal target).
 
 ## Novita' 3.5.0 - tema scuro
 
