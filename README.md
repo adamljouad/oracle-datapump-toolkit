@@ -1,7 +1,37 @@
-# Oracle Data Pump Toolkit 3.2.0
+# Oracle Data Pump Toolkit 3.2.5
 
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
+
+## Novita' 3.2.5
+
+- Il db link (passo 25, ora `25_tgt_dblink.sh`) funziona anche nella **sequenza autonoma**: usa la password del sorgente che hai gia' inserito, senza altri prompt. Lanciato a mano la chiede.
+- Password con virgolette: non supportata da questo passo (si crea il link a mano).
+
+## Novita' 3.2.4
+
+- Import network: lo SCN si legge collegandosi al target come utente Data Pump (`utente@TGT_TNS`, la stessa strada di impdp), non piu' con `sqlplus / as sysdba`: cosi' si usa il db link del PDB giusto. Se fallisce, il passo stampa l'errore ORA- vero.
+- Lo SCN si legge solo con FLASHBACK=scn.
+- `25_tgt_dblink.sql` stampa il container in cui crea il link.
+
+## Novita' 3.2.3
+
+- Il messaggio "Mancano questi valori" ora indica anche il metodo in uso (dump o network) e dove cambiarlo (sezione Opzioni).
+
+## Novita' 3.2.2 - ORACLE_SID e ORACLE_HOME dall'ambiente
+
+- Nella scheda 1 `ORACLE_SID` e `ORACLE_HOME` possono restare **vuoti**: si usano quelli gia' impostati. In locale, quelli del terminale da cui hai aperto il programma; via SSH, quelli del profilo dell'utente sul server (`~/.bash_profile`, `~/.profile`, `~/.bashrc`).
+- Se compili un campo, vince quello compilato.
+- Se mancano ancora, il passo si ferma subito con un messaggio chiaro.
+- In locale il programma va aperto da un terminale dove le variabili sono esportate (aprendolo con doppio clic dal desktop l'ambiente spesso e' vuoto).
+
+## Novita' 3.2.1 - correzioni al metodo network
+
+- **METODO=network**: non chiede piu' `DP_PATH` (nessun dump sul sorgente). Serve solo `TGT_DP_PATH`, la cartella del target dove finisce il log dell'import. I passi 10, 40, 90 e 95 lato sorgente non vengono generati.
+- **Db link pubblico**: `25_tgt_dblink.sql` crea un link PUBBLICO a utente fisso. Prima lo creava privato in SYS, ma impdp gira come `system` e un link privato lo puo' usare solo il suo proprietario. Il passo 95 offre anche `drop public database link`.
+- I passi 10 e 30 ora falliscono davvero se `create directory` da' errore (prima il passo risultava OK anche con ORA-65040). Avviso se il nome e' `DATA_PUMP_DIR`: in un PDB non si puo' ridefinire, usare per esempio `DP_DIR`.
+- Avvisi nel kit per il metodo network: ruoli custom, profili e db link non vengono portati; senza FLASHBACK=scn i dati possono essere incoerenti.
+- L'import dipende anche dal passo 25 (se il link non si crea, l'import viene saltato).
 
 ## Novita' 3.2.0 - pulizia a fine lavoro
 
