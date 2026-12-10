@@ -1,6 +1,7 @@
 package dpkit;
 
 import java.awt.BasicStroke;
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
@@ -424,6 +425,111 @@ final class Theme {
         }
     }
 
+    // ------------------------------------------------------------------ scheda in alto
+
+    /** Scheda della barra superiore: pallino numerato, testo e linea blu sotto quella attiva. */
+    static final class TabItem extends JComponent {
+        private final String label, badge; private boolean active, hover;
+        private final List<ActionListener> ls = new ArrayList<ActionListener>();
+        TabItem(String badge, String label) {
+            this.badge = badge; this.label = label;
+            FontMetrics fm = getFontMetrics(font(13.5f, Font.BOLD));
+            setPreferredSize(new Dimension(fm.stringWidth(label) + 62, 48));
+            setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+                @Override public void mouseClicked(MouseEvent e) { for (ActionListener l : ls) l.actionPerformed(new ActionEvent(TabItem.this, ActionEvent.ACTION_PERFORMED, label)); }
+            });
+        }
+        void onClick(ActionListener l) { ls.add(l); }
+        void setActive(boolean a) { active = a; repaint(); }
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            int w = getWidth(), h = getHeight();
+            if (hover && !active) { g2.setColor(new Color(0xF1F5F9)); g2.fill(new RoundRectangle2D.Float(2, 6, w - 4, h - 12, 8, 8)); }
+            int d = 22, bx = 14, by = (h - d) / 2 - 1;
+            g2.setColor(active ? ACCENT : new Color(0xE2E8F0)); g2.fillOval(bx, by, d, d);
+            g2.setFont(font(11.5f, Font.BOLD)); FontMetrics fm = g2.getFontMetrics();
+            g2.setColor(active ? Color.WHITE : MUTED);
+            g2.drawString(badge, bx + (d - fm.stringWidth(badge)) / 2, by + (d + fm.getAscent() - fm.getDescent()) / 2);
+            g2.setFont(font(13.5f, active ? Font.BOLD : Font.PLAIN)); fm = g2.getFontMetrics();
+            g2.setColor(active ? TEXT : MUTED);
+            g2.drawString(label, bx + d + 8, (h + fm.getAscent() - fm.getDescent()) / 2 - 1);
+            if (active) { g2.setColor(ACCENT); g2.fillRect(8, h - 3, w - 16, 3); }
+            g2.dispose();
+        }
+    }
+
+    /** Menu a tendina piatto: bordo come i campi di testo, freccia disegnata. */
+    static void styleCombo(final JComboBox<?> cb) {
+        if (cb.getClientProperty("dpkit.combo") != null) return;
+        cb.putClientProperty("dpkit.combo", Boolean.TRUE);
+        cb.setUI(new javax.swing.plaf.basic.BasicComboBoxUI() {
+            @Override protected javax.swing.JButton createArrowButton() {
+                javax.swing.JButton b = new javax.swing.JButton(arrow(true, MUTED));
+                b.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 9));
+                b.setContentAreaFilled(false); b.setFocusPainted(false); b.setOpaque(false);
+                return b;
+            }
+            @Override public void paintCurrentValueBackground(Graphics g, java.awt.Rectangle r, boolean hasFocus) {
+                g.setColor(Color.WHITE); g.fillRect(r.x, r.y, r.width, r.height);
+            }
+        });
+        cb.setBorder(fieldBorder());
+        cb.setBackground(Color.WHITE); cb.setForeground(TEXT); cb.setOpaque(true);
+        cb.setFont(font(13f, Font.PLAIN));
+    }
+
+    /** Freccia disegnata a mano (i caratteri unicode non sono in tutti i font). */
+    static javax.swing.Icon arrow(final boolean down, final Color col) {
+        return new javax.swing.Icon() {
+            public int getIconWidth() { return 10; }
+            public int getIconHeight() { return 10; }
+            public void paintIcon(Component c, Graphics g, int x, int y) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(col);
+                int[] xs = down ? new int[] {x + 1, x + 9, x + 5} : new int[] {x + 2, x + 2, x + 8};
+                int[] ys = down ? new int[] {y + 3, y + 3, y + 8} : new int[] {y + 1, y + 9, y + 5};
+                g2.fillPolygon(xs, ys, 3);
+                g2.dispose();
+            }
+        };
+    }
+
+    /** Sezione a scomparsa: intestazione cliccabile con freccia; il contenuto si apre e si chiude. */
+    static final class Collapsible extends JPanel {
+        private final JPanel body; private final JLabel head; private final String title; private boolean open;
+        Collapsible(String title, JComponent content, boolean open) {
+            super(new BorderLayout());
+            this.title = title; this.body = new JPanel(new BorderLayout()); this.open = open;
+            setOpaque(false);
+            setBorder(new CardBorder(null, null, 12));
+            head = new JLabel();
+            head.putClientProperty("dpkit.raw", Boolean.TRUE);
+            head.setFont(font(13.5f, Font.BOLD)); head.setForeground(TEXT);
+            head.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            head.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
+            head.addMouseListener(new MouseAdapter() { @Override public void mouseClicked(MouseEvent e) { setOpen(!Collapsible.this.open); } });
+            body.setOpaque(false);
+            body.setBorder(BorderFactory.createEmptyBorder(8, 2, 2, 2));
+            body.add(content, BorderLayout.CENTER);
+            add(head, BorderLayout.NORTH); add(body, BorderLayout.CENTER);
+            setOpen(open);
+        }
+        boolean isOpen() { return open; }
+        void setOpen(boolean o) {
+            open = o; body.setVisible(o);
+            head.setIcon(arrow(o, MUTED)); head.setIconTextGap(8); head.setText(title);
+            revalidate(); repaint();
+        }
+        @Override public Dimension getMinimumSize() { return getPreferredSize(); }
+        @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
+    }
+
     // ------------------------------------------------------------------ rifinitura ricorsiva
 
     /** Applica lo stile ai componenti gia' creati: pannelli trasparenti, campi, scroll, bordi titolati -> card. */
@@ -448,8 +554,8 @@ final class Theme {
                 JTextField f = (JTextField) x;
                 if (f.getClientProperty("dpkit.raw") == null) { f.setBorder(fieldBorder()); f.setFont(font(13f, Font.PLAIN)); f.setBackground(Color.WHITE); f.setForeground(TEXT); }
             } else if (x instanceof JComboBox) {
-                x.setFont(font(13f, Font.PLAIN));
-            } else if (x instanceof JButton && ((JButton) x).getClientProperty(KIND) == null) {
+                styleCombo((JComboBox<?>) x);
+            } else if (x instanceof JButton && ((JButton) x).getClientProperty(KIND) == null && !(x.getParent() instanceof JComboBox)) {
                 style((JButton) x, "secondary");
             } else if (x instanceof AbstractButton && !(x instanceof JButton)) {
                 x.setFont(font(13f, Font.PLAIN)); ((AbstractButton) x).setOpaque(false);

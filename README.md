@@ -1,15 +1,14 @@
-# Oracle Data Pump Toolkit 3.0.0
+# Oracle Data Pump Toolkit 3.1.0
 
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
 
-## Novita' 3.0.0 - nuova interfaccia
+## Novita' 3.1.0 - interfaccia piu' diretta
 
-- Tema chiaro moderno con **barra laterale**: Lavori, 1 Raccogli, 2 Configura, 3 Esegui, piu' Report errori e Console. La procedura guidata ti porta da un passo al successivo.
-- Pagina **Lavori**: elenco dei kit con stato, "Apri e continua", "Apri e segui il background".
-- **Configura**: una card per sezione, con suggerimenti sotto ogni campo e opzioni avanzate a scomparsa.
-- **Esegui**: tabella con chip colorati (SORGENTE/TARGET, OK, CON errori, FALLITO), barra dei comandi raggruppata (esegui, selezione, server, opzioni). Doppio clic su un passo = report errori.
-- **Console** scura in basso, nascondibile dalla barra laterale. Nessuna funzione cambiata: stessi script, stessi kit.
+- **Schede in alto** (Lavori, 1 Raccogli, 2 Configura, 3 Esegui) con una riga di guida sotto; Report errori, Console e cartella di lavoro sono nella barra in alto.
+- **Configura**: sezioni a scomparsa su due colonne. Aperte: Connessioni e Cosa migrare. Chiuse: Tablespace, Opzioni, Opzioni avanzate (si aprono da sole se contengono valori non predefiniti). "Espandi tutto" le apre tutte. Cliccando un campo, la spiegazione compare nel riquadro **Aiuto sul campo** a destra.
+- **Esegui**: in primo piano solo Esegui selezionati, Esegui in autonomia sul server, Riparti dal fallito, Ferma sequenza e Utenti e password. Anteprima comandi, Stato job, Riaggancia, Segui background, Report errori e Cartella del kit sono nel menu **Altro**. Seleziona tutti / Nessuno stanno accanto al nome del lavoro.
+- Nessuna funzione tolta: stessi script, stessi kit, stesse opzioni.
 
 ## Correzione 2.9.1 - ruoli e privilegi
 

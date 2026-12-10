@@ -38,6 +38,8 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
 import javax.swing.JPasswordField;
 import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
@@ -122,20 +124,22 @@ final class Gui {
             new Def("DB_USER", "Utente Data Pump (sorgente)", "", "system"),
             new Def("TGT_DB_USER", "Utente Data Pump sul target", "vuoto = lo stesso del sorgente", ""),
             new Def("SSH_USER", "Utente per la copia scp", "", "oracle"),
+            new Def("CONTENT", "Contenuto", "all = dati e struttura; metadata_only = solo struttura", "all", "all", "metadata_only", "data_only"),
+            new Def("TABLE_EXISTS_ACTION", "Se la tabella esiste", "", "skip", "skip", "append", "truncate", "replace"),
+            new Def("ROLES_SCOPE", "Ruoli da portare", "utenti = solo i ruoli assegnati agli utenti e i ruoli dei ruoli; oggetti = anche quelli con grant sugli oggetti degli schemi; tutti = tutti i ruoli custom", "utenti", "utenti", "oggetti", "tutti"),
+            new Def("INCLUDE_DDL", "Profili, ruoli, utenti e grant (DDL)", "ricrea utenti con password, quote e grant dei ruoli (con i remap i nomi vengono riscritti)", "yes", "yes", "no"),
+            new Def("INCLUDE_EXTRA", "Ruoli, profili, db link", "esporta e importa anche questi", "yes", "yes", "no"),
+            new Def("REMAP_SCHEMA", "Remap schema", "VECCHIO:NUOVO, separati da virgola", ""),
+            new Def("REMAP_TABLESPACE", "Remap tablespace", "VECCHIO:NUOVO, separati da virgola", ""),
+        }},
+        {"Opzioni avanzate", new Def[] {
             new Def("FLASHBACK", "Consistenza", "scn = export consistente", "scn", "scn", "none"),
             new Def("COMPRESSION", "Compressione", "all richiede Advanced Compression", "none", "none", "metadata_only", "all"),
             new Def("EXCLUDE_STATS", "Escludi statistiche", "", "yes", "yes", "no"),
-            new Def("CONTENT", "Contenuto", "", "all", "all", "metadata_only", "data_only"),
-            new Def("ROLES_SCOPE", "Ruoli da portare", "utenti = solo i ruoli assegnati agli utenti e i ruoli dei ruoli; oggetti = anche quelli con grant sugli oggetti degli schemi; tutti = tutti i ruoli custom", "utenti", "utenti", "oggetti", "tutti"),
-            new Def("INCLUDE_DDL", "Profili, ruoli, utenti e loro grant (DDL)", "ricrea utenti con password, quote e grant dei ruoli (con i remap i nomi vengono riscritti)", "yes", "yes", "no"),
-            new Def("INCLUDE_EXTRA", "Ruoli, profili, db link", "esporta e importa anche questi", "yes", "yes", "no"),
-            new Def("TABLE_EXISTS_ACTION", "Se la tabella esiste", "", "skip", "skip", "append", "truncate", "replace"),
             new Def("DISABLE_ARCHIVE_LOGGING", "Disabilita archive log in import", "NON con uno standby sul target", "no", "no", "yes"),
             new Def("ENCRYPTION", "Dump cifrato", "obbligatorio con dati TDE", "no", "no", "yes"),
             new Def("SRC_RAC", "Sorgente RAC", "TRUE aggiunge cluster=n", "", "", "TRUE", "FALSE"),
             new Def("TGT_VERSION", "version= dell'export", "solo se il target ha compatible più basso", ""),
-            new Def("REMAP_SCHEMA", "Remap schema", "VECCHIO:NUOVO, separati da virgola", ""),
-            new Def("REMAP_TABLESPACE", "Remap tablespace", "VECCHIO:NUOVO, separati da virgola", ""),
             new Def("TGT_DP_DIR", "Directory object sul target", "vuoto = lo stesso del sorgente", ""),
             new Def("EXTRA_EXPDP", "Parametri extra expdp", "es: exclude=table:\"IN ('LOG')\"", ""),
             new Def("EXTRA_IMPDP", "Parametri extra impdp", "", ""),
@@ -296,8 +300,10 @@ final class Gui {
         final JCheckBox chkKeepGoing = new JCheckBox("Sequenza autonoma: prosegui dopo gli errori", true);
         final JCheckBox chkBg = new JCheckBox("Export/import in background", true);
         int pollSeconds = Integer.getInteger("dpkit.poll", 15);
-        final JCheckBox chkAdv = new JCheckBox("Mostra opzioni avanzate");
-        JPanel advPanel;
+        final List<Theme.Collapsible> secBoxes = new ArrayList<Theme.Collapsible>();
+        final List<Theme.TabItem> topTabs = new ArrayList<Theme.TabItem>();
+        final JLabel helpLbl = new JLabel();
+        static final Set<String> FULL = new HashSet<String>(java.util.Arrays.asList("APP_SCHEMA", "TS_LIST", "REMAP_SCHEMA", "REMAP_TABLESPACE", "EXTRA_EXPDP", "EXTRA_IMPDP"));
         final Session session = new Session(this);
         final ExecutorService pool = Executors.newSingleThreadExecutor(new ThreadFactory() {
             public Thread newThread(Runnable r) { Thread t = new Thread(r, "lavoro"); t.setDaemon(true); return t; }
@@ -325,10 +331,10 @@ final class Gui {
             });
             { File f = workDir; folderLbl.setText(f.getName().isEmpty() ? f.getAbsolutePath() : f.getName()); folderLbl.setToolTipText(f.getAbsolutePath()); }
 
-            tabs.addTab("Lavori", "I tuoi lavori", "Ogni kit generato resta qui, anche dopo aver chiuso il programma: riprendi da dove eri rimasto.", buildJobsTab());
+            tabs.addTab("Lavori", "I tuoi lavori", "Ogni kit generato resta qui, anche dopo aver chiuso il programma: scegli un lavoro e riprendi da dove eri rimasto.", buildJobsTab());
             tabs.addTab("Raccogli", "1 \u00b7 Raccogli", "Dove si trovano i due database: leggo versione, charset, schemi e storage (sola lettura).", buildCollectTab());
             tabs.addTab("Configura", "2 \u00b7 Configura", "Controlla i parametri proposti e genera il kit di script.", buildConfigTab());
-            tabs.addTab("Esegui", "3 \u00b7 Esegui", "Spunta i passi ed eseguili in primo piano o in autonomia sul server.", buildRunTab());
+            tabs.addTab("Esegui", "3 \u00b7 Esegui", "Spunta i passi ed eseguili. Lo stato resta salvato: puoi chiudere e riprendere da Lavori. Doppio clic su un passo = report errori.", buildRunTab());
 
             // ---- console (scura)
             console.setEditable(false);
@@ -382,23 +388,16 @@ final class Gui {
             cp.setPreferredSize(new Dimension(100, 230));
             cp.setMinimumSize(new Dimension(100, 90));
 
-            // ---- intestazione di pagina (titolo, sottotitolo, stato)
-            pageTitle.setFont(Theme.font(22f, Font.BOLD)); pageTitle.setForeground(Theme.TEXT);
+            // ---- sottotitolo di pagina e stato
             pageSub.setFont(Theme.font(13f, Font.PLAIN)); pageSub.setForeground(Theme.MUTED);
-            pageTitle.putClientProperty("dpkit.raw", Boolean.TRUE); pageSub.putClientProperty("dpkit.raw", Boolean.TRUE);
-            JPanel titles = new JPanel(new GridLayout(2, 1, 0, 2));
-            titles.add(pageTitle); titles.add(pageSub);
+            pageSub.putClientProperty("dpkit.raw", Boolean.TRUE);
+            pageSub.setBorder(BorderFactory.createEmptyBorder(14, 28, 6, 28));
             statusLbl.setFont(Theme.font(12.5f, Font.PLAIN)); statusLbl.setForeground(Theme.MUTED);
             statusLbl.putClientProperty("dpkit.raw", Boolean.TRUE);
             progress.setIndeterminate(true);
             progress.setVisible(false);
-            progress.setPreferredSize(new Dimension(110, 8));
+            progress.setPreferredSize(new Dimension(90, 8));
             progress.setBorderPainted(false);
-            JPanel stat = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
-            stat.add(statusLbl); stat.add(progress);
-            JPanel header = new JPanel(new BorderLayout(12, 0));
-            header.add(titles, BorderLayout.CENTER); header.add(stat, BorderLayout.EAST);
-            header.setBorder(BorderFactory.createEmptyBorder(22, 28, 12, 28));
 
             JPanel pagesWrap = new JPanel(new BorderLayout());
             pagesWrap.setBorder(BorderFactory.createEmptyBorder(0, 28, 6, 28));
@@ -410,19 +409,19 @@ final class Gui {
             split.addComponentListener(new java.awt.event.ComponentAdapter() {
                 boolean done;
                 @Override public void componentResized(java.awt.event.ComponentEvent e) {
-                    if (!done && split.getHeight() > 300) { done = true; split.setDividerLocation(split.getHeight() - 250); }
+                    if (!done && split.getHeight() > 300) { done = true; split.setDividerLocation(split.getHeight() - 200); }
                 }
             });
             JPanel main = new JPanel(new BorderLayout());
-            main.add(header, BorderLayout.NORTH);
+            main.add(pageSub, BorderLayout.NORTH);
             main.add(split, BorderLayout.CENTER);
-            root.add(buildSidebar(), BorderLayout.WEST);
+            root.add(buildTopBar(), BorderLayout.NORTH);
             root.add(main, BorderLayout.CENTER);
-            root.setPreferredSize(new Dimension(1320, 880));
+            root.setPreferredSize(new Dimension(1280, 860));
             tabs.onChange = new Runnable() { public void run() {
                 int i = tabs.getSelectedIndex();
-                for (int k = 0; k < navItems.size() && k < tabs.navs.size(); k++) navItems.get(k).setActive(k == i);
-                if (i >= 0) { pageTitle.setText(tabs.titles.get(i)); pageSub.setText(tabs.subs.get(i)); }
+                for (int k = 0; k < topTabs.size(); k++) topTabs.get(k).setActive(k == i);
+                if (i >= 0) pageSub.setText(tabs.subs.get(i));
             }};
 
             srcForm.write(src); tgtForm.write(tgt);
@@ -438,82 +437,48 @@ final class Gui {
             show("Cartella di lavoro: " + workDir.getAbsolutePath() + "\n");
         }
 
-        /** Barra laterale scura: marchio, navigazione, strumenti e cartella di lavoro. */
-        JComponent buildSidebar() {
-            JPanel sb = new JPanel();
-            sb.putClientProperty("dpkit.keepOpaque", Boolean.TRUE);
-            sb.setOpaque(true); sb.setBackground(Theme.SIDEBAR);
-            sb.setLayout(new javax.swing.BoxLayout(sb, javax.swing.BoxLayout.Y_AXIS));
-            sb.setBorder(BorderFactory.createEmptyBorder(24, 14, 16, 14));
-            sb.setPreferredSize(new Dimension(236, 100));
-            JComponent logo = new JComponent() {
-                { setPreferredSize(new Dimension(38, 38)); }
-                @Override protected void paintComponent(java.awt.Graphics g) {
-                    java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
-                    g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                    g2.setPaint(new java.awt.GradientPaint(0, 0, new Color(0x3B82F6), 38, 38, new Color(0x1D4ED8)));
-                    g2.fill(new java.awt.geom.RoundRectangle2D.Float(0, 0, 38, 38, 12, 12));
-                    g2.setColor(Color.WHITE); g2.setFont(Theme.font(14f, Font.BOLD));
-                    java.awt.FontMetrics fm = g2.getFontMetrics();
-                    g2.drawString("DP", (38 - fm.stringWidth("DP")) / 2, (38 + fm.getAscent() - fm.getDescent()) / 2);
-                    g2.dispose();
-                }
-            };
-            JLabel brand = new JLabel("<html><span style='font-size:14px;color:white'><b>Data Pump</b></span><br><span style='font-size:11px;color:#64748b'>Toolkit " + Main.VERSIONE + "</span></html>");
-            brand.putClientProperty("dpkit.raw", Boolean.TRUE); brand.setFont(Theme.font(13f, Font.PLAIN));
-            JPanel bp = new JPanel(new BorderLayout(10, 0));
-            bp.add(logo, BorderLayout.WEST); bp.add(brand, BorderLayout.CENTER);
-            bp.setAlignmentX(Component.LEFT_ALIGNMENT);
-            bp.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
-            bp.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 0));
-            sb.add(bp);
-            sb.add(javax.swing.Box.createVerticalStrut(28));
-            sb.add(caption("PROCEDURA"));
+        /** Barra superiore: marchio, schede numerate, stato e strumenti (report, console, cartella di lavoro). */
+        JComponent buildTopBar() {
+            JPanel bar = new JPanel(new BorderLayout(16, 0));
+            bar.putClientProperty("dpkit.keepOpaque", Boolean.TRUE);
+            bar.setOpaque(true); bar.setBackground(Theme.SURFACE);
+            bar.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Theme.BORDER),
+                BorderFactory.createEmptyBorder(0, 20, 0, 14)));
+            JLabel brand = new JLabel("<html><b style='font-size:14px'>Data Pump</b> <span style='color:#64748b'>Toolkit " + Main.VERSIONE + "</span></html>");
+            brand.putClientProperty("dpkit.raw", Boolean.TRUE);
+            brand.setFont(Theme.font(13f, Font.PLAIN)); brand.setForeground(Theme.TEXT);
+            JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
             String[] badges = {"L", "1", "2", "3"};
             for (int i = 0; i < tabs.navs.size(); i++) {
                 final int idx = i;
-                Theme.NavItem it = new Theme.NavItem(badges[i], tabs.navs.get(i));
-                it.setAlignmentX(Component.LEFT_ALIGNMENT);
+                Theme.TabItem it = new Theme.TabItem(badges[i], tabs.navs.get(i));
                 it.onClick(e -> tabs.setSelectedIndex(idx));
-                navItems.add(it); sb.add(it); sb.add(javax.swing.Box.createVerticalStrut(4));
+                topTabs.add(it); row.add(it);
             }
-            sb.add(javax.swing.Box.createVerticalStrut(16));
-            sb.add(caption("STRUMENTI"));
-            Theme.NavItem rep = new Theme.NavItem("!", "Report errori");
-            rep.setAlignmentX(Component.LEFT_ALIGNMENT);
-            rep.onClick(e -> showReport(-1));
-            sb.add(rep); sb.add(javax.swing.Box.createVerticalStrut(4));
-            Theme.NavItem con = new Theme.NavItem(">", "Console");
-            con.setAlignmentX(Component.LEFT_ALIGNMENT);
-            con.onClick(e -> toggleConsole());
-            sb.add(con);
-            sb.add(javax.swing.Box.createVerticalGlue());
-            sb.add(caption("CARTELLA DI LAVORO"));
-            folderLbl.putClientProperty("dpkit.raw", Boolean.TRUE);
-            folderLbl.setFont(Theme.font(13f, Font.BOLD)); folderLbl.setForeground(Color.WHITE);
-            folderLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
-            folderLbl.setBorder(BorderFactory.createEmptyBorder(2, 4, 8, 0));
-            sb.add(folderLbl);
-            JButton pick = Theme.button("Cambia...", "side"), open = Theme.button("Apri", "side");
-            pick.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10)); open.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
-            pick.addActionListener(e -> chooseWorkDir());
-            open.addActionListener(e -> openFolder(workDir));
-            JPanel fb = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-            fb.add(pick); fb.add(open);
-            fb.setAlignmentX(Component.LEFT_ALIGNMENT);
-            fb.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
-            sb.add(fb);
-            return sb;
-        }
+            JPanel left = new JPanel(new BorderLayout(26, 0));
+            left.add(brand, BorderLayout.WEST); left.add(row, BorderLayout.CENTER);
 
-        static JLabel caption(String t) {
-            JLabel l = new JLabel(t);
-            l.putClientProperty("dpkit.raw", Boolean.TRUE);
-            l.setFont(Theme.font(10.5f, Font.BOLD)); l.setForeground(Theme.SIDEBAR_MUTED);
-            l.setBorder(BorderFactory.createEmptyBorder(0, 6, 8, 0));
-            l.setAlignmentX(Component.LEFT_ALIGNMENT);
-            return l;
+            JButton rep = Theme.button("Report errori", "ghost"), con = Theme.button("Console", "ghost");
+            rep.setToolTipText("Report per passo: esito, durata, cause probabili e output");
+            con.setToolTipText("Mostra o nasconde la console con l'output");
+            rep.addActionListener(e -> showReport(-1));
+            con.addActionListener(e -> toggleConsole());
+            final JButton folderBtn = Theme.button("", "ghost");
+            final JPopupMenu fm = new JPopupMenu();
+            JMenuItem change = new JMenuItem("Cambia cartella di lavoro..."), open = new JMenuItem("Apri la cartella");
+            change.addActionListener(e -> chooseWorkDir());
+            open.addActionListener(e -> openFolder(workDir));
+            fm.add(change); fm.add(open);
+            folderBtn.addActionListener(e -> fm.show(folderBtn, 0, folderBtn.getHeight()));
+            folderLbl.addPropertyChangeListener(ev -> {
+                folderBtn.setText("Cartella: " + folderLbl.getText()); folderBtn.setToolTipText(folderLbl.getToolTipText());
+            });
+            folderBtn.setText("Cartella: " + folderLbl.getText()); folderBtn.setToolTipText(folderLbl.getToolTipText());
+            folderBtn.setIcon(Theme.arrow(true, Theme.MUTED)); folderBtn.setHorizontalTextPosition(SwingConstants.LEFT); folderBtn.setIconTextGap(8);
+            JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
+            right.add(statusLbl); right.add(progress); right.add(rep); right.add(con); right.add(folderBtn);
+            bar.add(left, BorderLayout.WEST); bar.add(right, BorderLayout.EAST);
+            return bar;
         }
 
         void toggleConsole() {
@@ -1220,18 +1185,9 @@ final class Gui {
         JComponent buildConfigTab() {
             JPanel p = new JPanel(new BorderLayout(0, 12));
             p.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
-            JPanel basic = new FitBox(), adv = new FitBox();
-            for (int i = 0; i < SECTIONS.length; i++) addSection(i == SECTIONS.length - 1 ? adv : basic, SECTIONS[i]);
-            advPanel = adv;
-            adv.setVisible(false);
-            chkAdv.addActionListener(e -> { adv.setVisible(chkAdv.isSelected()); adv.getParent().invalidate(); adv.getParent().revalidate(); });
             JPanel form = new JPanel();
             form.setLayout(new javax.swing.BoxLayout(form, javax.swing.BoxLayout.Y_AXIS));
-            basic.setAlignmentX(Component.LEFT_ALIGNMENT);
-            chkAdv.setAlignmentX(Component.LEFT_ALIGNMENT);
-            adv.setAlignmentX(Component.LEFT_ALIGNMENT);
-            chkAdv.setBorder(BorderFactory.createEmptyBorder(2, 4, 10, 0));
-            form.add(basic); form.add(chkAdv); form.add(adv);
+            for (int i = 0; i < SECTIONS.length; i++) addSection(form, SECTIONS[i], i < 2);
             JPanel formWrap = new FormPane();
             formWrap.add(form, BorderLayout.NORTH);
             JScrollPane fs = new JScrollPane(formWrap);
@@ -1240,20 +1196,39 @@ final class Gui {
             fs.getVerticalScrollBar().setUnitIncrement(16);
             fs.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
 
+            // colonna di destra: aiuto sul campo + avvisi del confronto
+            helpLbl.putClientProperty("dpkit.raw", Boolean.TRUE);
+            helpLbl.setFont(Theme.font(12.5f, Font.PLAIN)); helpLbl.setForeground(Theme.TEXT);
+            helpLbl.setVerticalAlignment(SwingConstants.TOP);
+            helpLbl.setText("<html><body style='width:280px'>Clicca su un campo per leggere a cosa serve. Le sezioni chiuse (con la freccia a destra) si aprono con un clic sul titolo.</body></html>");
+            JPanel helpCard = new JPanel(new BorderLayout());
+            helpCard.setBorder(Theme.card("Aiuto sul campo", Theme.INFO));
+            helpCard.add(helpLbl, BorderLayout.CENTER);
+            helpCard.setPreferredSize(new Dimension(340, 140));
             notes.setEditable(false);
             notes.setBackground(Color.WHITE);
             JScrollPane ns = new JScrollPane(notes);
             ns.putClientProperty("dpkit.raw", Boolean.TRUE);
             ns.setBorder(Theme.card("Avvisi dal confronto sorgente/target", Theme.WARN));
             ns.setPreferredSize(new Dimension(340, 200));
+            JPanel rightCol = new JPanel(new BorderLayout(0, 12));
+            rightCol.add(helpCard, BorderLayout.NORTH);
+            rightCol.add(ns, BorderLayout.CENTER);
 
-            JSplitPane sp = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, fs, ns);
+            JSplitPane sp = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, fs, rightCol);
             sp.setResizeWeight(0.7);
             Theme.flatSplit(sp);
             sp.setOpaque(false);
             p.add(sp, BorderLayout.CENTER);
 
             JPanel b = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+            final JButton expand = new JButton("Espandi tutto");
+            expand.addActionListener(e -> {
+                boolean any = false;
+                for (Theme.Collapsible c : secBoxes) if (!c.isOpen()) any = true;
+                for (Theme.Collapsible c : secBoxes) c.setOpen(any);
+                expand.setText(any ? "Comprimi" : "Espandi tutto");
+            });
             JButton load = action("Carica config.env...");
             load.addActionListener(e -> {
                 JFileChooser ch = new JFileChooser(workDir);
@@ -1261,49 +1236,55 @@ final class Gui {
                     try { loadConfig(Env.readText(ch.getSelectedFile().toPath())); } catch (IOException ex) { info("Errore: " + ex.getMessage()); }
                 }
             });
-            JButton gen = action("Genera kit  →");
+            JButton gen = action("Genera kit  \u2192");
             primary(gen);
             gen.addActionListener(e -> doGenerate());
-            b.add(load); b.add(gen);
+            b.add(expand); b.add(load); b.add(gen);
             p.add(b, BorderLayout.SOUTH);
             return p;
         }
 
-        /** Una sezione del modulo: titolo, campi e suggerimento sotto ogni campo. */
-        void addSection(JPanel form, Object[] sec) {
-            JPanel card = new FitPanel();
-            card.setBorder(Theme.card((String) sec[0], null));
-            card.setAlignmentX(Component.LEFT_ALIGNMENT);
+        /** Una sezione a scomparsa: campi su due colonne, etichetta sopra; l'aiuto del campo compare a destra quando lo selezioni. */
+        void addSection(JPanel form, Object[] sec, boolean open) {
+            JPanel grid = new FitPanel();
             GridBagConstraints c = new GridBagConstraints();
-            c.anchor = GridBagConstraints.WEST; c.fill = GridBagConstraints.HORIZONTAL;
-            int y = 0;
-            for (Def d : (Def[]) sec[1]) {
+            c.anchor = GridBagConstraints.NORTHWEST; c.fill = GridBagConstraints.HORIZONTAL; c.weightx = 1;
+            int col = 0, y = 0;
+            Def[] defs = (Def[]) sec[1];
+            for (int di = 0; di < defs.length; di++) {
+                Def d = defs[di];
                 JComponent comp;
                 if (d.options.length > 0) comp = new JComboBox<String>(d.options);
-                else comp = new JTextField(28);
+                else comp = new JTextField(10);
+                comp.setPreferredSize(new Dimension(180, 30));
                 comp.setToolTipText(d.hint.isEmpty() ? null : d.hint);
                 fields.put(d.key, comp);
-                c.gridx = 0; c.gridy = y; c.weightx = 0; c.insets = new Insets(5, 0, 0, 14);
+                final String help = "<html><body style='width:280px'><b>" + esc(d.label) + "</b>" + (d.hint.isEmpty() ? "" : "<br>" + esc(d.hint)) + "</body></html>";
+                comp.addFocusListener(new java.awt.event.FocusAdapter() {
+                    @Override public void focusGained(java.awt.event.FocusEvent e) { helpLbl.setText(help); }
+                });
                 JLabel lab = new JLabel(d.label);
-                lab.setForeground(Theme.TEXT);
-                card.add(lab, c);
-                c.gridx = 1; c.weightx = 1; c.insets = new Insets(5, 0, 0, 0); card.add(comp, c);
-                y++;
-                if (!d.hint.isEmpty()) {
-                    JLabel hint = new JLabel("<html><body style='width:420px'>" + esc(d.hint) + "</body></html>");
-                    hint.putClientProperty("dpkit.raw", Boolean.TRUE);
-                    hint.setForeground(Theme.MUTED);
-                    hint.setFont(Theme.font(11.5f, Font.PLAIN));
-                    c.gridx = 1; c.gridy = y; c.weightx = 1; c.insets = new Insets(2, 2, 4, 0);
-                    card.add(hint, c);
-                    y++;
-                }
+                lab.putClientProperty("dpkit.raw", Boolean.TRUE);
+                lab.setFont(Theme.font(12f, Font.BOLD)); lab.setForeground(Theme.MUTED);
+                JPanel cell = new JPanel(new BorderLayout(0, 3));
+                cell.add(lab, BorderLayout.NORTH); cell.add(comp, BorderLayout.CENTER);
+                boolean full = FULL.contains(d.key);
+                if (full && col == 1) { col = 0; y++; }
+                boolean alone = !full && col == 0 && (di == defs.length - 1 || FULL.contains(defs[di + 1].key));
+                if (alone) full = true;                // ultimo campo della riga: occupa tutta la larghezza
+                c.gridy = y; c.gridx = col; c.gridwidth = full ? 2 : 1;
+                c.insets = new Insets(0, col == 0 ? 0 : 8, 10, (col == 0 && !full) ? 8 : 0);
+                grid.add(cell, c);
+                if (full || col == 1) { col = 0; y++; } else col = 1;
             }
+            Theme.Collapsible box = new Theme.Collapsible((String) sec[0], grid, open);
+            box.setAlignmentX(Component.LEFT_ALIGNMENT);
+            secBoxes.add(box);
             JPanel wrap = new FitBox();
             wrap.setLayout(new BorderLayout());
             wrap.setBorder(BorderFactory.createEmptyBorder(0, 0, 12, 0));
             wrap.setAlignmentX(Component.LEFT_ALIGNMENT);
-            wrap.add(card, BorderLayout.CENTER);
+            wrap.add(box, BorderLayout.CENTER);
             form.add(wrap);
         }
 
@@ -1328,10 +1309,12 @@ final class Gui {
                 String v = m.get(d.key);
                 setField(d.key, (v == null || v.isEmpty()) ? d.dflt : v);
             }
-            boolean nonDefault = false;
-            Object[] advSec = SECTIONS[SECTIONS.length - 1];
-            for (Def d : (Def[]) advSec[1]) if (!getField(d.key).equals(d.dflt)) nonDefault = true;
-            if (nonDefault && advPanel != null) { chkAdv.setSelected(true); advPanel.setVisible(true); }
+            // le sezioni chiuse si aprono da sole se contengono valori diversi dal predefinito
+            for (int si = 2; si < SECTIONS.length && si < secBoxes.size(); si++) {
+                boolean nd = false;
+                for (Def d : (Def[]) SECTIONS[si][1]) if (!getField(d.key).equals(d.dflt)) nd = true;
+                if (nd) secBoxes.get(si).setOpen(true);
+            }
         }
 
         String configText() {
@@ -1403,14 +1386,13 @@ final class Gui {
         JComponent buildRunTab() {
             JPanel p = new JPanel(new BorderLayout(0, 12));
             p.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
-            JPanel n = new JPanel(new BorderLayout(0, 8));
-            n.add(Theme.note("Lo stato di ogni passo viene salvato: puoi chiudere il programma e riprendere dalla pagina <b>Lavori</b>. Se un passo fallisce, <b>doppio clic sulla riga</b> apre il suo report."), BorderLayout.NORTH);
+            JPanel n = new JPanel(new BorderLayout(0, 10));
             JPanel banner = new JPanel(new BorderLayout());
             banner.setBorder(Theme.card(null, null));
             kitLabel.putClientProperty("dpkit.raw", Boolean.TRUE);
             kitLabel.setFont(Theme.font(13f, Font.PLAIN)); kitLabel.setForeground(Theme.TEXT);
             banner.add(kitLabel, BorderLayout.CENTER);
-            n.add(banner, BorderLayout.CENTER);
+            n.add(banner, BorderLayout.NORTH);
             p.add(n, BorderLayout.NORTH);
 
             Theme.styleTable(table, 36);
@@ -1481,14 +1463,51 @@ final class Gui {
             retryBtn.setToolTipText("Seleziona i passi non ancora riusciti (falliti, saltati, interrotti o mai eseguiti) e lascia fuori quelli gia' OK, poi li rilancia");
             retryBtn.addActionListener(e -> restartFromFailed());
 
+            // banner: selezione rapida dei passi
+            JPanel selBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+            all.setText("Seleziona tutti"); none.setText("Nessuno");
+            selBox.add(all); selBox.add(none);
+            banner.add(selBox, BorderLayout.EAST);
+
+            // menu "Altro": le azioni meno frequenti
+            final JButton more = new JButton("Altro");
+            more.setIcon(Theme.arrow(true, Theme.MUTED)); more.setHorizontalTextPosition(SwingConstants.LEFT); more.setIconTextGap(8);
+            more.setToolTipText("Anteprima comandi, stato dei job sul server, report, cartella del kit");
+            final JPopupMenu pop = new JPopupMenu();
+            final List<JMenuItem> items = new ArrayList<JMenuItem>();
+            final List<JButton> srcBtns = new ArrayList<JButton>();
+            Object[][] entries = {
+                {"Anteprima comandi (non esegue nulla)", dry}, {"-", null},
+                {"Stato job Data Pump sul server", jobsBtn}, {"Riaggancia a un job", attachBtn}, {"Segui export/import in background", followBtn}, {"-", null},
+                {"Report errori", errBtn}, {"Apri la cartella del kit", folder}};
+            for (Object[] en : entries) {
+                if ("-".equals(en[0])) { pop.addSeparator(); continue; }
+                final JButton src0 = (JButton) en[1];
+                JMenuItem mi = new JMenuItem((String) en[0]);
+                mi.setToolTipText(src0.getToolTipText());
+                mi.addActionListener(e -> src0.doClick());
+                pop.add(mi); items.add(mi); srcBtns.add(src0);
+            }
+            more.addActionListener(e -> {
+                for (int i = 0; i < items.size(); i++) items.get(i).setEnabled(srcBtns.get(i).isEnabled());
+                pop.show(more, 0, more.getHeight());
+            });
+
             JPanel tool = new JPanel();
             tool.setLayout(new javax.swing.BoxLayout(tool, javax.swing.BoxLayout.Y_AXIS));
             tool.setBorder(Theme.card(null, null));
-            tool.add(toolRow("ESEGUI", run, autoBtn, dry, retryBtn));
-            tool.add(toolRow("SELEZIONE", all, none, errBtn, folder, credBtn, credLbl));
-            tool.add(toolRow("SERVER", jobsBtn, attachBtn, followBtn, stopPipeBtn));
-            tool.add(toolRow("OPZIONI", chkConfirm, chkBg, chkKeepGoing));
-            p.add(tool, BorderLayout.SOUTH);
+            JPanel r1 = new JPanel(new BorderLayout(10, 0));
+            JPanel l1 = new JPanel(new Theme.WrapLayout(FlowLayout.LEFT, 8, 2));
+            l1.add(run); l1.add(autoBtn); l1.add(retryBtn); l1.add(stopPipeBtn);
+            JPanel rr = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
+            rr.add(credBtn); rr.add(more);
+            r1.add(l1, BorderLayout.CENTER); r1.add(rr, BorderLayout.EAST);
+            r1.setAlignmentX(Component.LEFT_ALIGNMENT);
+            JPanel r2 = new JPanel(new Theme.WrapLayout(FlowLayout.LEFT, 16, 2));
+            r2.add(chkConfirm); r2.add(chkBg); r2.add(chkKeepGoing); r2.add(credLbl);
+            r2.setAlignmentX(Component.LEFT_ALIGNMENT);
+            tool.add(r1); tool.add(javax.swing.Box.createVerticalStrut(6)); tool.add(r2);
+            n.add(tool, BorderLayout.CENTER);
             return p;
         }
 
