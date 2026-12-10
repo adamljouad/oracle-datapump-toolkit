@@ -813,6 +813,8 @@ final class Gui {
                 char[] known = pwFor(curSide);
                 if (known != null) { append("(password inviata)\n"); return new String(known); }
             }
+            // il db link (passo 25, che gira sul target) chiede la password del SORGENTE
+            if (kind.equals("password") && line.toLowerCase().contains("sorgente") && pwSrc != null) { append("(password del sorgente inviata)\n"); return new String(pwSrc); }
             final String[] ans = new String[1];
             try {
                 onEdt(new Runnable() {
@@ -1631,7 +1633,7 @@ final class Gui {
                 boolean askSrc = false, askTgt = false;
                 for (int i : rows) {
                     String f = model.steps.get(i).file;
-                    if (f.matches("(20_export|25_export_extra)\\.sh") && pwSrc == null) askSrc = true;
+                    if (f.matches("(20_export|25_export_extra|25_tgt_dblink)\\.sh") && pwSrc == null) askSrc = true;
                     if (f.matches("(50_import|55_import_extra)\\.sh") && pwTgt == null) askTgt = true;
                 }
                 if (askSrc || askTgt) credentialsDialog(true, true);
