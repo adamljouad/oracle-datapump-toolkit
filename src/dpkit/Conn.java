@@ -19,7 +19,25 @@ public final class Conn {
 
     public String descrizione() { return ssh ? target() : "questo computer"; }
 
-    public boolean pronto() { return !sid.isEmpty() && !home.isEmpty() && (!ssh || (!host.isEmpty() && !user.isEmpty())); }
+    /** SID e HOME possono restare vuoti: si usano quelli gia' impostati nell'ambiente (di questo computer o del profilo dell'utente sul server). */
+    public boolean pronto() { return !ssh || (!host.isEmpty() && !user.isEmpty()); }
+
+    /** ORACLE_HOME effettivo in locale: il campo, altrimenti la variabile d'ambiente. */
+    public String homeEffettiva() { return !home.isEmpty() ? home : (System.getenv("ORACLE_HOME") == null ? "" : System.getenv("ORACLE_HOME")); }
+
+    /** Righe bash che impostano l'ambiente Oracle: i campi compilati vincono, quelli vuoti lasciano l'ambiente com'e'. */
+    private String envLines() {
+        StringBuilder b = new StringBuilder();
+        if (sid.isEmpty() || home.isEmpty()) {
+            // sessione ssh non interattiva: il profilo di solito non viene letto, lo carico solo se manca qualcosa
+            b.append("if [ -z \"${ORACLE_HOME:-}\" ] || [ -z \"${ORACLE_SID:-}\" ]; then for f in ~/.bash_profile ~/.profile ~/.bashrc; do [ -f \"$f\" ] && . \"$f\" >/dev/null 2>&1; done; fi\n");
+        }
+        if (!sid.isEmpty()) b.append("export ORACLE_SID=").append(sq(sid)).append('\n');
+        if (!home.isEmpty()) b.append("export ORACLE_HOME=").append(sq(home)).append('\n');
+        if (!pdb.isEmpty()) b.append("export ORACLE_PDB_SID=").append(sq(pdb)).append('\n');
+        b.append("[ -n \"${ORACLE_HOME:-}\" ] && [ -n \"${ORACLE_SID:-}\" ] || { echo \"ORACLE_SID/ORACLE_HOME non impostati: compilarli nella scheda 1 oppure esportarli nell'ambiente di questo utente\"; exit 1; }\n");
+        return b.toString();
+    }
 
     public void save(Properties p, String pre) {
         p.setProperty(pre + ".ssh", String.valueOf(ssh));
@@ -48,9 +66,7 @@ public final class Conn {
     public String wrapperRun() {
         StringBuilder b = new StringBuilder();
         b.append("#!/bin/bash\n# Generato da Oracle Data Pump Toolkit: imposta l'ambiente Oracle ed esegue un passo del kit.\n");
-        b.append("export ORACLE_SID=").append(sq(sid)).append('\n');
-        b.append("export ORACLE_HOME=").append(sq(home)).append('\n');
-        if (!pdb.isEmpty()) b.append("export ORACLE_PDB_SID=").append(sq(pdb)).append('\n');
+        b.append(envLines());
         b.append("export PATH=\"${DPKIT_SHIM:+$DPKIT_SHIM:}$ORACLE_HOME/bin:$PATH\"\n");
         b.append("cd \"$(dirname \"$0\")\" || exit 1\n");
         b.append("case \"$1\" in\n");
@@ -65,9 +81,7 @@ public final class Conn {
     public String wrapperRaccogli(String modo) {
         StringBuilder b = new StringBuilder();
         b.append("#!/bin/bash\n");
-        b.append("export ORACLE_SID=").append(sq(sid)).append('\n');
-        b.append("export ORACLE_HOME=").append(sq(home)).append('\n');
-        if (!pdb.isEmpty()) b.append("export ORACLE_PDB_SID=").append(sq(pdb)).append('\n');
+        b.append(envLines());
         b.append("cd \"$(dirname \"$0\")\" || exit 1\n");
         b.append("exec bash ./raccogli_valori.sh ").append(modo);
         if (modo.equals("src") && !schemi.trim().isEmpty()) b.append(' ').append(sq(schemi.trim()));

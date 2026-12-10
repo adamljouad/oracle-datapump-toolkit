@@ -262,11 +262,14 @@ public final class Session {
     public boolean check(Conn c) {
         if (!c.ssh) {
             if (isWindows()) { ui.log("Modo 'questo computer' richiede Linux con Oracle: su Windows usare SSH.\n"); return false; }
-            File sq = new File(c.home, "bin/sqlplus");
-            ui.log(sq.canExecute() ? "OK: trovato " + sq + "\n" : "ATTENZIONE: " + sq + " non trovato (ORACLE_HOME corretto?)\n");
+            File sq = new File(c.homeEffettiva(), "bin/sqlplus");
+            ui.log(sq.canExecute() ? "OK: trovato " + sq + (c.home.isEmpty() ? " (ORACLE_HOME preso dall'ambiente)" : "") + "\n" : "ATTENZIONE: " + sq + " non trovato (ORACLE_HOME vuoto o errato: compilalo o esportalo prima di aprire il programma)\n");
             return sq.canExecute();
         }
-        int rc = run(c.sshCmd(false, "echo connessione-ok; hostname; ls " + sq(c.home + "/bin/sqlplus")), null);
+        String chk = c.home.isEmpty()
+            ? "echo connessione-ok; hostname; for f in ~/.bash_profile ~/.profile ~/.bashrc; do [ -f \"$f\" ] && . \"$f\" >/dev/null 2>&1; done; echo \"ORACLE_HOME=$ORACLE_HOME ORACLE_SID=$ORACLE_SID\"; ls \"$ORACLE_HOME/bin/sqlplus\""
+            : "echo connessione-ok; hostname; ls " + sq(c.home + "/bin/sqlplus");
+        int rc = run(c.sshCmd(false, chk), null);
         return rc == 0;
     }
 

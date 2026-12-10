@@ -167,8 +167,8 @@ final class Gui {
             int y = 2;
             y = row(c, y, "Host / IP", host);
             y = row(c, y, "Utente SSH", user);
-            y = row(c, y, "ORACLE_SID", sid);
-            y = row(c, y, "ORACLE_HOME", home);
+            y = row(c, y, "ORACLE_SID (vuoto = ambiente)", sid);
+            y = row(c, y, "ORACLE_HOME (vuoto = ambiente)", home);
             y = row(c, y, "PDB (se multitenant)", pdb);
             if (sorgente) y = row(c, y, "Schemi (vuoto = tutti)", schemi);
             ssh.addActionListener(e -> toggle());
@@ -1105,7 +1105,7 @@ final class Gui {
         void doCollect(ConnForm f, boolean isSrc) {
             final Conn c = isSrc ? src : tgt;
             f.read(c);
-            if (!c.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME" + (c.ssh ? ", host e utente SSH." : ".")); return; }
+            if (!c.pronto()) { info("Compila host e utente SSH."); return; }
             saveSettings();
             final String modo = isSrc ? "src" : "tgt";
             async("Raccolta valori " + modo, new Runnable() { public void run() {
@@ -1555,8 +1555,8 @@ final class Gui {
             if (rows.isEmpty()) { info("Nessun passo selezionato."); return; }
             boolean needSrc = false, needTgt = false;
             for (int i : rows) { String s = model.steps.get(i).side; if (s.equals("SRC")) needSrc = true; if (s.equals("TGT")) needTgt = true; }
-            if (needSrc && !src.pronto()) { info("Sorgente: compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
-            if (needTgt && !tgt.pronto()) { info("Target: compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
+            if (needSrc && !src.pronto()) { info("Sorgente: compila host e utente SSH (scheda 1)."); return; }
+            if (needTgt && !tgt.pronto()) { info("Target: compila host e utente SSH (scheda 1)."); return; }
             final boolean confirm = chkConfirm.isSelected();
             if (!dry && rows.size() > 1 && chkBg.isSelected()) {
                 int ch = choose("Stai eseguendo " + rows.size() + " passi con la casella \"in background\".\n\n"
@@ -1809,7 +1809,7 @@ final class Gui {
             }
             final String[] pe = pick.split(";");
             final Conn c = copy(pe[1].equals("SRC") ? src : tgt);
-            if (!c.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
+            if (!c.pronto()) { info("Compila host e utente SSH."); return; }
             int ri = -1;
             for (int i = 0; i < model.steps.size(); i++) if (model.steps.get(i).file.equals(pe[0])) ri = i;
             final int row = ri;
@@ -1850,7 +1850,7 @@ final class Gui {
                 if (st.file.matches("(36_tgt_ddl|55_import_extra|56_tgt_grant_ruoli|90_pulizia_src|90_pulizia_tgt|95_rimuovi_src|95_rimuovi_tgt)\\.sh")) confirmSteps = true;
             }
             if (steps.isEmpty()) { info("Nessun passo selezionato."); return; }
-            if (!src.pronto() || !tgt.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME di sorgente e target (scheda 1)."); return; }
+            if (!src.pronto() || !tgt.pronto()) { info("Compila host e utente SSH."); return; }
             String host = getField("TGT_HOST"), sshUser = getField("SSH_USER").isEmpty() ? "oracle" : getField("SSH_USER");
             if (host.isEmpty()) { info("Manca TGT_HOST nella configurazione (scheda 2): serve al sorgente per raggiungere il target."); return; }
             if ((needSrc && pwSrc == null) || (needTgt && pwTgt == null)) {
@@ -1905,7 +1905,7 @@ final class Gui {
         void followPipeAsync() {
             srcForm.read(src); saveSettings();
             final Conn cs = copy(src);
-            if (!cs.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME del sorgente (scheda 1)."); return; }
+            if (!cs.pronto()) { info("Compila host e utente SSH."); return; }
             async("Segui sequenza autonoma", new Runnable() { public void run() { followPipe(cs); } });
         }
 
@@ -2070,7 +2070,7 @@ final class Gui {
             if (kit == null) { info("Apri prima un lavoro."); return; }
             srcForm.read(src); saveSettings();
             final Conn cs = copy(src);
-            if (!cs.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME del sorgente (scheda 1)."); return; }
+            if (!cs.pronto()) { info("Compila host e utente SSH."); return; }
             if (choose("Fermo la sequenza autonoma sul server?\nI job Data Pump gia' partiti continuano: li gestisci con Stato job / Riaggancia.", "Ferma", "Annulla") != 0) return;
             async("Ferma sequenza", new Runnable() { public void run() {
                 int[] rc = new int[1];
@@ -2122,7 +2122,7 @@ final class Gui {
             final String side = sideChoice("Stato job");
             if (side == null) return;
             final Conn c = copy(side.equals("SRC") ? src : tgt);
-            if (!c.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
+            if (!c.pronto()) { info("Compila host e utente SSH."); return; }
             async("Stato job", new Runnable() { public void run() {
                 append("\n==== Stato job Data Pump su " + sideLabel(side) + "\n");
                 JobsInfo ji = queryJobs(c, side);
@@ -2136,7 +2136,7 @@ final class Gui {
             final String side = sideChoice("Riaggancia");
             if (side == null) return;
             final Conn c = copy(side.equals("SRC") ? src : tgt);
-            if (!c.pronto()) { info("Compila ORACLE_SID e ORACLE_HOME (scheda 1)."); return; }
+            if (!c.pronto()) { info("Compila host e utente SSH."); return; }
             final String user = getField("DB_USER").isEmpty() ? "system" : getField("DB_USER");
             final String tns = getField(side.equals("SRC") ? "SRC_TNS" : "TGT_TNS");
             async("Riaggancia", new Runnable() { public void run() {
