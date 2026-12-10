@@ -1,7 +1,11 @@
-# Oracle Data Pump Toolkit 3.2.6
+# Oracle Data Pump Toolkit 3.2.7
 
 Una finestra (`DataPumpToolkit.jar`) che fa tutto il giro di una migrazione per schemi: raccoglie i valori dai due database, li confronta, genera gli script Data Pump pronti, li esegue sui server e confronta i risultati.
 Le password non finiscono mai in un file: expdp/impdp le chiedono e la finestra le chiede a te.
+
+## Novita' 3.2.7
+
+- Sequenza autonoma: l'output di ogni passo si salva man mano che arriva (non solo a fine sequenza), cosi' il dettaglio del passo e' consultabile subito. Prima il report mostrava "output non disponibile" se lo aprivi prima della fine.
 
 ## Novita' 3.2.6
 

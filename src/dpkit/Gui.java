@@ -1936,7 +1936,7 @@ final class Gui {
                     }
                     String t = text.toString();
                     if (t.endsWith("\n\n")) t = t.substring(0, t.length() - 1);
-                    if (!t.trim().isEmpty()) { all.append(t); append(t); }
+                    if (!t.trim().isEmpty()) { all.append(t); append(t); collectPipeErrors(all.toString()); }   // l'output di ogni passo resta consultabile gia' durante la sequenza
                     if (m.length >= 3) try { off = Long.parseLong(m[2].trim()); } catch (NumberFormatException e) { /* resta l'offset */ }
                     String stt = m.length >= 2 ? m[1].trim() : "run";
                     if (!stt.equals("run")) {
